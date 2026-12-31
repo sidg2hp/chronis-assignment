@@ -1,6 +1,6 @@
 # Chronis Memory Engine
 
-Chronis is a Python project for answering questions about changing preferences and events in synthetic conversations. The first working component validates transcripts and filters out records that cannot be used.
+Chronis is a Python project for answering questions about changing preferences and events in synthetic conversations. It currently validates transcripts, enforces consent and removes withdrawn evidence from live indexes and cached summaries.
 
 ## Try it
 
@@ -17,6 +17,57 @@ Expected output
 ```
 
 The example has three fictional records. Ravi describes Meera's hobby in the first. The second is off the record and the third is deleted. The checker prints only the permitted count.
+
+## Trace a deletion
+
+```sh
+python -m chronis.demo_deletion
+python -m pytest -q tests/test_deletion.py tests/test_tombstones.py
+```
+
+The [demo](chronis/demo_deletion.py) uses a temporary database and two fictional
+facts. It confirms a summary cache hit, traces the target across five stores,
+deletes it and reimports the original input. The unrelated control survives.
+The demo reports membership and source IDs without printing transcript bodies.
+
+### Use a persistent ledger
+
+```python
+from chronis.engine import MemoryEngine
+
+engine = MemoryEngine("local/demo.sqlite")
+with open("examples/consent.jsonl", encoding="utf-8") as source:
+    engine.ingest(source)
+engine.delete("m1")
+print(engine.trace("m1"))
+```
+
+Reuse the same database path for every import of one corpus. Use a separate path
+for unrelated datasets. Each ingestion replaces the in-memory corpus. Only
+withdrawn IDs persist. In this version, deleted and off-record flags both
+permanently exclude that ID in the ledger. Deleting an unknown ID also blocks
+future import. Repeated deletion is safe.
+
+1. The [loader](chronis/ingest.py) validates the complete batch and filters both
+   flags and stored withdrawals before extraction, tokenization or encoding.
+2. [Deletion](chronis/engine.py) locks the engine, drops the published state,
+   removes the input row and commits its ID to [SQLite](chronis/tombstones.py).
+3. The engine rebuilds [keyword postings, vectors and derived claims](chronis/indexes.py)
+   from permitted inputs. It checks consent again before publishing the complete
+   replacement. All cached summaries are discarded and recomputed on demand.
+4. Reads check the ledger before returning, including on cache hits. If a write,
+   ledger check or rebuild fails, the engine raises `MemoryUnavailable` and blocks
+   reads. Fix the underlying problem and call `engine.rebuild()`. A failed write
+   remains pending in memory. Retry it before shutting down. Once SQLite commits
+   the ID, it stays revoked even if rebuilding subsequently fails.
+
+### Boundaries
+
+This is a small, single-process design. Use one shared engine per corpus and
+local, stateless extractors and encoders. Callbacks must not call back into the
+engine or keep their own copies. The engine cannot retract previously returned
+objects, erase external files or recover withdrawals if the ledger is lost.
+The standalone file checker does not access a live ledger.
 
 ## Synthetic conversations
 
@@ -89,6 +140,11 @@ python -m unittest discover -s tests -v
 
 ## Scope
 
-The Python loader accepts a caller-supplied set of revoked IDs. The offline checker reads only file flags and has no persistent deletion state. A live store, dynamic deletion, retrieval, temporal reasoning and answering remain to be implemented.
+The deletion demonstration uses token postings, deterministic hashed token
+vectors and a narrow extractor for first-person statements such as "My notebook
+is green." Summaries group these statements with their source IDs. Semantic
+embeddings, hybrid ranking, temporal reasoning and grounded answering remain
+separate work. Use the live engine for retrieval. The low-level batch helpers
+depend on the caller supplying current tombstones.
 
 Use fictional examples only. Never commit recordings, personal transcripts or local databases.
