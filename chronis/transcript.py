@@ -4,10 +4,10 @@ import re
 from dataclasses import dataclass, field, fields
 from datetime import datetime, timezone
 
-# fromisoformat alone accepts arbitrary separators and normalizes offset minutes.
+# Keep the same clock and offset rules across Python versions, including 24:00.
 _TIMESTAMP = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}"
-    r"(?::[0-9]{2}(?:\.[0-9]{1,6})?)?"
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]"
+    r"(?::[0-5][0-9](?:\.[0-9]{1,6})?)?"
     r"(?:Z|[+-](?:[01][0-9]|2[0-3]):?[0-5][0-9])"
 )
 
