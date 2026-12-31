@@ -1,0 +1,30 @@
+# Only synthetic fixtures belong in the repository.
+/private/
+/local/
+/data/*
+!/data/dataset.jsonl
+!/data/evaluation.jsonl
+!/data/ground_truth.json
+*.db
+*.db-*
+*.sqlite*
+*.log
+*.docx
+*.pdf
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python and editor state
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+*.egg-info/
+dist/
+build/
+.vscode/
+.idea/
