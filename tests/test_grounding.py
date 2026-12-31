@@ -140,3 +140,27 @@ class GroundingTests(unittest.TestCase):
                 self.engine.ask(DELIVERY)
         self.engine.rebuild()
         self.assertEqual(self.engine.ask(DELIVERY), abstain())
+
+
+    def test_valid_source_id_does_not_license_subject_swap(self):
+        self.engine.ingest([line("witness", "Uma prefers tea.", speaker="Kai", subject="Uma")])
+        forged = Answer("Uma reported that Kai prefers tea.", "supported",
+                        ["witness"], "attributed_report", 1.0)
+        with patch("chronis.engine.answer_preference", return_value=forged):
+            self.assertEqual(self.engine.ask_attributed("What did Kai say about Uma?"), abstain())
+
+    def test_source_replay_rejects_a_fabricated_extractor_value(self):
+        other = MemoryEngine(self.path, extract=lambda row: [("notebook", "red")])
+        other.ingest([line("real", "My notebook is green.")])
+        self.assertEqual(other.ask_self_report("What is my notebook?"), abstain())
+        self.assertEqual(other.ask("What was my notebook on January 3?"), abstain())
+
+    def test_uncertainty_does_not_leak_into_a_stated_fact(self):
+        text = "I'm not running now. If I lived near the park, I would join your runs."
+        self.engine.ingest([line("alternate", text, speaker="Nia", subject="Nia")])
+        question = "Under what condition would Nia join my runs?"
+        answer = self.engine.ask(question)
+        self.assertEqual(answer.evidence_ids, ["alternate"])
+        self.assertIn("near the park", answer.answer)
+        self.assertEqual(self.engine.ask(question.replace("Nia", "Alex")), abstain())
+        self.assertEqual(self.engine.ask("Why did Nia actually join my runs?"), abstain())

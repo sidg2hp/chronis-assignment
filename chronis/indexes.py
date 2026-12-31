@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from .policy import unsafe
 from .retrieval import Encoder, RetrievalIndex, document_terms, tokens
 from .temporal import Claim, Fact, resolve
 from .transcript import Transcript
@@ -64,7 +65,8 @@ class Indexes:
             if self.snapshot_at is not None:
                 for key in {c.predicate for c in history}:
                     state = resolve(history, key, self.snapshot_at)
-                    selected.update((c.source_id, c.predicate, c.value) for c in state.active)
+                    selected.update((c.source_id, c.predicate, c.value) for c in state.active
+                                    if not unsafe(c.speaker, c.subject, c.predicate, c.value))
             facts = [c for c in history if (c.source_id, c.predicate, c.value) in selected]
             lines = dict.fromkeys(f"{c.predicate}: {c.value}" for c in facts)
             sources = tuple(dict.fromkeys(c.source_id for c in facts))

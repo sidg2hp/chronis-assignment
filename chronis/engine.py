@@ -9,7 +9,7 @@ from pathlib import Path
 from threading import Lock
 
 from .answer import Answer
-from .attribution import EvidenceCheck, Scope, answer_preference, check_roles
+from .attribution import EvidenceCheck, Scope, answer_preference, check_roles, preference_value
 from .claims import extract_claims
 from .consent import is_permitted
 from .composition import compare_dates, compose
@@ -206,12 +206,17 @@ class MemoryEngine:
         rows = [records[hit.record_id] for hit in hits
                 if check_roles(query, hit, records[hit.record_id]).candidate]
         candidate = answer_preference(rows)
-        if not candidate.evidence_ids:
+        # Rebind the grammatical owner to the retrieved row independently of
+        # the proposed sentence. A genuine ID cannot authorize a role reversal.
+        sources = [(r, v) for r in rows if (v := preference_value(r))]
+        if len({(r.subject.casefold(), v.casefold()) for r, v in sources}) != 1:
             return abstain()
-        selected = [r for r in rows if r.id in candidate.evidence_ids]
-        if len(selected) != 1 or unsafe(selected[0].speaker, selected[0].subject):
+        row, value = min(sources, key=lambda pair: pair[0].speaker != pair[0].subject)
+        if unsafe(row.speaker, row.subject, value):
             return abstain()
-        expected = answer_preference(selected)
+        prefix = "" if row.subject == row.speaker else f"{row.speaker} reported that "
+        expected = Answer(f"{prefix}{row.subject} prefers {value}.", "supported", [row.id],
+                          "attributed_report" if prefix else "self_report", 1.0)
         return release(candidate, expected, permitted=records,
                        retrieved={h.record_id for h in hits if h.rrf > 0})
 

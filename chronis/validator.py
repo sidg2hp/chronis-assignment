@@ -3,8 +3,8 @@
 from collections.abc import Collection, Mapping
 
 from .answer import Answer
-from .policy import abstain, release, unsafe
 from .claims import extract_claims
+from .policy import abstain, release, unsafe
 from .temporal import LOCAL, Claim, Resolution, resolve
 from .transcript import Transcript
 
