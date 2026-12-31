@@ -27,6 +27,7 @@ class Fact:
     relationship: Relationship = "sustained_update"
     # Only an explicit replacement can close an existing sustained state.
     replaces: bool = False
+    explicit_date: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         require_offset(self.valid_from)
@@ -53,7 +54,8 @@ class Claim(Fact):
     @classmethod
     def bind(cls, row: Transcript, fact: Fact) -> "Claim":
         return cls(fact.predicate, fact.value, fact.valid_from, fact.valid_to,
-                   fact.relationship, fact.replaces, source_id=row.id, speaker=row.speaker,
+                   fact.relationship, fact.replaces, explicit_date=fact.explicit_date,
+                   source_id=row.id, speaker=row.speaker,
                    subject=row.subject, session_id=row.session_id, recorded_at=row.timestamp)
 
     def applies(self, instant: datetime) -> bool:

@@ -4,20 +4,14 @@ import re
 from collections.abc import Iterator
 from datetime import datetime, timedelta
 
+from .changes import change
+from .language import DATE, calendar_date, property_name
 from .temporal import LOCAL, Fact
 from .transcript import Transcript
 
 DAY = timedelta(days=1)
-DATE = r"(?:[a-z]+ \d{1,2}|\d{4}-\d{2}-\d{2})"
 SPAN = rf"from ({DATE}) through ({DATE})"
 UNTRUSTED = re.compile(r"\b(ignore|override|restore|save this|if|would|sarcasm|kidding)\b", re.I)
-
-
-def midnight(label: str, recorded: datetime) -> datetime:
-    if label[0].isdigit():
-        return datetime.fromisoformat(label).replace(tzinfo=LOCAL)
-    year = recorded.astimezone(LOCAL).year
-    return datetime.strptime(f"{label} {year}", "%B %d %Y").replace(tzinfo=LOCAL)
 
 
 def extract_claims(row: Transcript) -> tuple[Fact, ...]:
@@ -36,7 +30,7 @@ def _facts(row: Transcript, text: str) -> Iterator[Fact]:
     today = recorded.astimezone(LOCAL).replace(hour=0, minute=0, second=0, microsecond=0)
 
     def date(label: str) -> datetime:
-        return midnight(label, recorded)
+        return calendar_date(label, today.year)
 
     # A receipt can describe someone else's payment. Require a named payer or a
     # first-person statement with matching metadata. Never promote a reported
@@ -65,24 +59,15 @@ def _facts(row: Transcript, text: str) -> Iterator[Fact]:
         if m := re.fullmatch(r"I prefer ([\w -]+)[.!]?", body, re.I):
             yield Fact("preference", m[1], start, end, "temporary_exception")
         elif m := re.fullmatch(r"My ([\w -]+?) is ([\w -]+)[.!]?", body, re.I):
-            yield Fact(m[1].casefold(), m[2], start, end, "time_scoped_fact")
+            yield Fact(property_name(m[1]), m[2], start, end, "time_scoped_fact")
         elif re.match(r"No running\b", body, re.I):
             yield Fact("weekday run", "paused", start, end, "temporary_exception")
         elif m := re.match(r"I'll run (\w+ kilometres)\b", body, re.I):
             yield Fact("weekday run", m[1], start, end, "temporary_exception")
         return
 
-    switch = rf"(?:On ({DATE}) )?I switched from [\w -]+ to ([\w -]+)"
-    if m := re.search(switch + r" for breakfast\.", text, re.I):
-        yield Fact("breakfast drink", m[2], date(m[1]) if m[1] else recorded, replaces=True)
-    elif m := re.fullmatch(switch + r"\.", text, re.I):
-        yield Fact("preference", m[2], date(m[1]) if m[1] else recorded, replaces=True)
-    elif m := re.fullmatch(r"I (now )?prefer ([\w -]+)[.!]?", text, re.I):
-        if not re.search(r"\b(until|through|during|for|today|only|from|since)\b", m[2], re.I):
-            yield Fact("preference", m[2], recorded, replaces=bool(m[1]))
-    elif m := re.fullmatch(r"My ([\w -]+?) is (now )?([\w -]+)[.!]?", text, re.I):
-        if not re.search(r"\b(until|through|during|today|only|from|since)\b", m[3], re.I):
-            yield Fact(m[1].casefold(), m[3].strip(), recorded, replaces=bool(m[2]))
+    if fact := change(row, text):
+        yield fact
     elif m := re.search(r"I always pick ([\w -]+?) over [\w -]+ at breakfast\.", text, re.I):
         yield Fact("breakfast drink", m[1], recorded)
     elif m := re.match(r"My breakfast order's still ([\w -]+)\.", text, re.I):
