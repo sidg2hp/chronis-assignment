@@ -1,6 +1,6 @@
 # Chronis Memory Engine
 
-Chronis is a Python project for answering questions about changing preferences and events in synthetic conversations. It currently validates transcripts, enforces consent and removes withdrawn evidence from live indexes and cached summaries.
+Chronis is a Python project for answering questions about changing preferences and events in synthetic conversations. It validates transcripts, enforces consent, removes withdrawn evidence from live indexes and cached summaries, and reconstructs dated claims from permitted sources.
 
 ## Try it
 
@@ -51,6 +51,70 @@ speaker and Meera is the subject. The first question asks for that pair, while
 the second requires Ravi as the subject. See the one-record control in the
 report for the reverse error. These probes are separate from the frozen benchmark.
 
+## Reconstruct historical claims
+
+Run `python -m chronis.demo_history` for eight JSON traces from the fictional
+corpus. Each trace shows the answer, eligible evidence, speakers, sessions,
+recording times and the source of each inferred end date.
+
+| Property | Date in question | Knowledge through | Result | Evidence |
+|---|---|---|---|---|
+| Breakfast drink | Mar 25 | Mar 25 | Filter coffee | m001, m019 |
+| Breakfast drink | Mar 25 | Apr 11 | Masala tea | m026 |
+| Weekday run | May 24 | May 24 | Five kilometres | m024 |
+| Weekday run | May 25–29 | Each day | Two kilometres | m038 |
+| Weekday run | May 30 | May 30 | Five kilometres | m024 |
+| Camera payment | Jan 22 | Jan 31 | 8,400 rupees | m006 |
+| Camera payment | Jan 22 | Mar 1 | Conflicting reports of 8,400 and 7,800 rupees | m006, m015 |
+
+Use an ingested `MemoryEngine` and timezone-aware instants. The exact property
+names are visible in `engine.timeline("user")`.
+
+```python
+from datetime import datetime
+from chronis.temporal import LOCAL
+
+point = datetime(2026, 3, 25, 20, tzinfo=LOCAL)
+later = datetime(2026, 4, 11, 20, tzinfo=LOCAL)
+then = engine.ask_temporal("user", "breakfast drink", valid_at=point)
+revised = engine.resolve("user", "breakfast drink", valid_at=point, known_at=later)
+print(then.to_json())
+print(revised.answer().to_json())
+for claim in revised.history:
+    print(claim.source_id, claim.valid_from, claim.valid_to, claim.recorded_at, claim.ended_by)
+```
+
+### Time and provenance rules
+
+- `valid_at` is the instant being described. `known_at` defaults to that same
+  instant. A report enters the view exactly at its `recorded_at` timestamp.
+  The audit API `timeline(subject, known_at=...)` shows all permitted history
+  through the specified cutoff. Omitting its cutoff shows the full ledger of claims.
+- [Reconstruction](chronis/temporal.py) first filters by recording time. It then
+  derives `[valid_from, valid_to)` intervals. An absent end is open. Named dates
+  without years use the local recording year at UTC+05:30. “Through” includes
+  the final day. Undated assertions start at the recording instant.
+- A `sustained_update` establishes a baseline. An explicit replacement closes
+  earlier baselines at its effective instant and adds its source to `ended_by`.
+  In the March-only view both coffee records have open ends. Only after the
+  April 10 report becomes available can the engine infer a March 20 boundary.
+- A `temporary_exception` masks the baseline during its interval. At expiry
+  the applicable permanent preference resumes, including any change made
+  during the exception. A `time_scoped_fact` simply expires.
+- Incompatible active accounts of the same property produce an
+  `unresolved_contradiction` with both sources. The individual records retain
+  their original types. The relationship depends on which accounts were known.
+  Confidence represents agreement on a single extracted value, with zero for
+  missing or conflicting evidence. It is uncalibrated.
+- `history` preserves the visible source chain. Only `active` supplies answer IDs.
+  A deletion rebuilds the permitted claims and invalidates cached summaries.
+  The latest summary uses the last permitted recording as its reference time.
+  Historical reads bypass that cache. A live tombstone applies across all cutoffs.
+
+[Interval tests](tests/test_temporal.py) check both boundaries to the microsecond.
+[Engine tests](tests/test_history.py) replay the transcript data, reverse import
+order and remove a late disclosure before restarting.
+
 ## Trace a deletion
 
 ```sh
@@ -66,7 +130,7 @@ using the same ledger. The paraphrase is the first question after restart.
 The JSON trace shows the original synthetic answer, index hits, summary sources,
 surviving timeline and unrelated control. Keep the trace limited to synthetic data.
 
-`timeline(subject)` orders surviving claims by recording time. It does not infer
+`timeline(subject)` returns surviving claims in recording order with their
 validity intervals. `ask_self_report(question)` recognizes just the two question
 forms above and requires an exact, unambiguous first-person property match.
 The demo exercises a wording change with the same noun. The vector probe runs
@@ -197,10 +261,11 @@ python -m unittest discover -s tests -v
 
 ## Scope
 
-The deletion demonstration uses token postings, LSA vectors and a narrow extractor
-for first-person statements such as "My notebook is green." Summaries group these
-statements with their source IDs. Full temporal reasoning and general grounded
-answering remain separate work. Use the live engine for retrieval. The low-level batch helpers
-depend on the caller supplying current tombstones.
+[Claim extraction](chronis/claims.py) recognizes a limited set of English forms
+for preferences, routines, payments and dated events. Unrecognized wording can
+leave gaps. The point-in-time API uses an exact subject and property. It does
+not interpret arbitrary natural-language questions or validate free-form
+generated claims. The frozen benchmark still measures retrieval alone.
+The low-level batch helpers depend on the caller supplying current tombstones.
 
 Use fictional examples only. Never commit recordings, personal transcripts or local databases.
