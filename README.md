@@ -18,6 +18,27 @@ Expected output
 
 The example has three fictional records. Ravi describes Meera's hobby in the first. The second is off the record and the third is deleted. The checker prints only the permitted count.
 
+## Synthetic conversations
+
+Run `python -m chronis data/dataset.jsonl` to check the [full dataset](data/dataset.jsonl).
+All 50 utterances are fictional. Four speakers share 22 sessions from January 3 to
+July 18, 2026. The checker admits 44 records. Three are flagged as deleted and
+three as off the record. No real recordings were used.
+
+The [test annotations](tests/fixtures/annotations.json) are keyed by record ID.
+Only the JSONL file is runtime input. Keep the annotations out of indexes,
+embeddings, prompts and answer generation.
+
+- `thread` groups related conversations. `role` describes a row's purpose in the
+  fixture, including nonliteral speech and instructions. It is separate from the
+  four temporal relationship types used to classify changes in claims.
+- `related` links to earlier context, which may include restricted rows.
+  A link never grants permission to cite a source.
+- `effective_on` and inclusive `through` dates use the local calendar at UTC+05:30.
+  The transcript timestamp records when the speaker reported the information.
+- `expectation` describes what a reviewer should check. For example, m026 reports
+  a March 20 change on April 10. A March answer must respect what was known then.
+
 ## Input contract
 
 Each UTF-8 JSONL line must have a unique `id`, a timezone-aware ISO 8601 `timestamp`, `speaker`, `subject`, `text`, `session_id`, and two JSON booleans, `is_deleted` and `off_record`. Timestamps are normalized to UTC. The speaker identifies who said something. The subject identifies whom it concerns.
