@@ -1,14 +1,17 @@
 """Single-process memory store with a durable consent boundary."""
 
 import math
+import re
 import sqlite3
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Lock
 
+from .answer import Answer
 from .consent import is_permitted
-from .indexes import Encoder, Extractor, Indexes, Summary, extract_self_report, feature_vector, tokens
+from .indexes import (Claim, Encoder, Extractor, Indexes, Summary, extract_self_report,
+                      feature_vector, tokens)
 from .ingest import prepare_batch
 from .tombstones import Tombstones
 from .transcript import Transcript
@@ -122,6 +125,32 @@ class MemoryEngine:
     def summary(self, subject: str) -> Summary:
         with self._read() as index:
             return index.summary(subject)
+
+    def timeline(self, subject: str) -> tuple[Claim, ...]:
+        """List surviving claims in recording order, independent of import order."""
+        with self._read() as index:
+            return tuple(sorted(index.claims.get(subject, ()),
+                                key=lambda c: (c.recorded_at, c.source_id)))
+
+    def ask_self_report(self, question: str) -> Answer:
+        """Exact lookup for simple first-person facts, without temporal inference."""
+        with self._read() as index:
+            match = re.fullmatch(r"(?:what is my (.+?)|which (.+?) do i own)\??",
+                                 question.strip().casefold())
+            if match:
+                predicate = match[1] or match[2]
+                summary = index.summary("user")
+                # A cache hit or a shared word alone cannot establish an answer.
+                eligible = set(summary.evidence_ids)
+                for term in tokens(predicate):
+                    eligible.intersection_update(index.postings.get(term, ()))
+                facts = [c for c in index.claims.get("user", ())
+                         if c.predicate == predicate and c.source_id in eligible
+                         and self._records[c.source_id].speaker == "user"]
+                if len({c.value for c in facts}) == 1:
+                    sources = list(dict.fromkeys(c.source_id for c in facts))
+                    return Answer(facts[0].value, "supported", sources, "self_report", 1.0)
+            return Answer("Insufficient evidence.", "insufficient_evidence", [], "unknown", 0.0)
 
     def trace(self, record_id: str) -> dict[str, bool]:
         """Inspect live source membership for diagnostics without returning text."""

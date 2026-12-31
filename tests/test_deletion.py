@@ -43,7 +43,9 @@ class DeletionTests(unittest.TestCase):
 
     def assert_blocked(self, engine):
         for read, arg in ((engine.search, "green"), (engine.similar, "navigation instrument"),
-                          (engine.summary, "user"), (engine.trace, "keep")):
+                          (engine.summary, "user"), (engine.trace, "keep"),
+                          (engine.timeline, "user"),
+                          (engine.ask_self_report, "Which compass do I own?")):
             with self.subTest(reader=read.__name__), self.assertRaises(MemoryUnavailable):
                 read(arg)
 
@@ -105,6 +107,17 @@ class DeletionTests(unittest.TestCase):
         self.engine.delete("other")
         self.assertEqual(self.engine.summary("user").text, "")
         self.assertEqual(self.engine.similar("navigation instrument"), ())
+
+    def test_claim_lookup_requires_exact_unambiguous_support(self):
+        self.engine.ingest(BATCH + [line("other", "My compass is red.")])
+        self.assertEqual(self.engine.ask_self_report("Which compass do I own?").status,
+                         "insufficient_evidence")
+        self.assertEqual(self.engine.ask_self_report("What is my spare compass?").status,
+                         "insufficient_evidence")
+        self.engine.delete("target")
+        answer = self.engine.ask_self_report("Which compass do I own?")
+        self.assertEqual((answer.answer, answer.evidence_ids), ("red", ["other"]))
+        self.assertNotIn("target", [c.source_id for c in self.engine.timeline("user")])
 
     def test_rebuild_failure_blocks_every_read_and_keeps_tombstone(self):
         self.engine.ingest(BATCH)

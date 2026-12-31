@@ -4,6 +4,7 @@ import math
 import re
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from zlib import crc32
 
 from .transcript import Transcript
@@ -40,6 +41,7 @@ class Claim:
     predicate: str
     value: str = field(repr=False)
     source_id: str
+    recorded_at: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,7 +63,7 @@ class Indexes:
         width = None
         for row in records:
             for predicate, value in extract(row):
-                claim = Claim(row.subject, predicate, value, row.id)
+                claim = Claim(row.subject, predicate, value, row.id, row.timestamp)
                 state.claims.setdefault(row.subject, []).append(claim)
             for term in tokens(row.text):
                 state.postings.setdefault(term, set()).add(row.id)
