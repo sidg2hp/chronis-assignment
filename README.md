@@ -66,6 +66,13 @@ print(response.to_json())
 
 Allowed statuses are `supported`, `uncertain`, `insufficient_evidence` and `contradiction`. The model requires nonblank answer and claim type strings. This project uses distinct, nonblank string IDs in a list and finite float confidence values from `0.0` to `1.0` inclusive. Integers and booleans are rejected. Structural validation alone cannot establish that a citation is permitted or supports the answer.
 
+## Frozen evaluation suite
+
+The [24 evaluation questions](data/evaluation.jsonl) are separate from the transcript corpus.
+See the [v1 question sheet](docs/evaluation.md) for the evidence, recording cutoffs and
+abstention rules. Run `python -m pytest -q tests/test_evaluation.py` to verify the
+frozen inputs and labels independently of model performance.
+
 ## Test
 
 Install the test runner once with `python -m pip install -r requirements.txt`, then run the suite.
