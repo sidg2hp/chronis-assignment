@@ -14,6 +14,15 @@ def _unique_keys(pairs: list[tuple[str, object]]) -> dict:
     return obj
 
 
+def _parse_line(line: str) -> Transcript | None:
+    try:
+        return Transcript.parse(json.loads(line, object_pairs_hook=_unique_keys))
+    except (ValueError, RecursionError):
+        # End the exception handler here. A chained decoder error may retain
+        # the entire input line, even if "raise ... from None" hides it.
+        return None
+
+
 def load_permitted(
     lines: Iterable[str], *, tombstones: Set[str]
 ) -> tuple[Transcript, ...]:
@@ -21,9 +30,8 @@ def load_permitted(
     seen = set()
     active = []
     for number, line in enumerate(lines, start=1):
-        try:
-            row = Transcript.parse(json.loads(line, object_pairs_hook=_unique_keys))
-        except (ValueError, RecursionError):
+        row = _parse_line(line)
+        if row is None:
             raise ValueError(f"Invalid transcript on line {number}") from None
         if row.id in seen:
             raise ValueError(f"Duplicate transcript ID on line {number}")
