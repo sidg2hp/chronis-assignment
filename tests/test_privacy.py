@@ -7,10 +7,11 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from chronis.__main__ import main
+from chronis.embedding import embed_permitted
 from chronis.ingest import load_permitted
 
 
@@ -23,6 +24,26 @@ class PrivacyTests(unittest.TestCase):
             off_record="false", session_id="s1",
         )
         self.invalid = json.dumps(self.row)
+
+    def test_string_false_blocks_embedding_even_after_a_valid_row(self):
+        valid = json.dumps({**self.row, "id": "m2", "off_record": False, "text": "Tea"})
+        for batch in ([self.invalid], [valid, self.invalid]):
+            embed = Mock()
+            with self.subTest(size=len(batch)), self.assertNoLogs(level="DEBUG"):
+                with self.assertRaisesRegex(ValueError, f"Invalid transcript on line {len(batch)}$"):
+                    embed_permitted(iter(batch), tombstones=set(), embed=embed)
+                embed.assert_not_called()
+
+    def test_boolean_false_reaches_encoder_only_for_permitted_records(self):
+        allowed = {**self.row, "off_record": False, "text": "Tea"}
+        private = {**self.row, "id": "m2", "off_record": True}
+        deleted = {**self.row, "id": "m3", "off_record": False, "is_deleted": True}
+        revoked = {**self.row, "id": "m4", "off_record": False}
+        batch = map(json.dumps, [allowed, private, deleted, revoked])
+        embed = Mock(return_value=[0.5])
+        result = embed_permitted(batch, tombstones={"m4"}, embed=embed)
+        embed.assert_called_once_with("Tea")
+        self.assertEqual(result, {"m1": [0.5]})
 
     def test_rejected_row_never_reaches_consent_or_exception_log(self):
         logger = logging.getLogger("test.ingestion")
