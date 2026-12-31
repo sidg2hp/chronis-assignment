@@ -48,6 +48,8 @@ class DeletionTests(unittest.TestCase):
                 lookup("user", "compass", valid_at=datetime(2026, 6, 1, tzinfo=timezone.utc))
         for read, arg in ((engine.search, "green"), (engine.similar, "navigation instrument"),
                           (engine.compare, "compass"), (engine.hybrid, "compass"),
+                          (engine.inspect_question, "What was my compass on May 1?"),
+                          (engine.ask, "What was my compass on May 1?"),
                           (engine.eligible, "What does Ravi prefer?"),
                           (engine.ask_attributed, "What does Ravi prefer?"),
                           (engine.evaluate_query, "What does Ravi prefer?"),

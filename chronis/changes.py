@@ -18,7 +18,7 @@ def change(row: Transcript, text: str) -> Fact | None:
     """Recognize an explicit replacement without guessing an unmentioned start date."""
     for clause in re.split(r"[.!]\s+", text.replace("’", "'")):
         clause = clause.rstrip(".!").strip()
-        if not re.search(r"\b(?:switched|changed|replaced|moved|started|prefer|"
+        if not re.search(r"\b(?:switched|changed|replaced|started|prefer|"
                          r"having|drinking|drink|beverage|order|is)\b", clause, re.I):
             continue
         if _UNCERTAIN.search(clause) or any(mark in clause for mark in ('"', "?", "“", "”")):
@@ -39,7 +39,7 @@ def change(row: Transcript, text: str) -> Fact | None:
                       clause[meal.end():].strip(" ,")).strip()
         key = "breakfast drink" if meal else "preference"
         replaced = True
-        if m := re.fullmatch(rf"I (?:have |now )?(?:switched|changed|moved)"
+        if m := re.fullmatch(rf"I (?:have |now )?(?:switched|changed)"
                              rf"(?: from {_VALUE})? to ({_VALUE})", clause, re.I):
             value = m[1]
         elif m := re.fullmatch(rf"I replaced {_VALUE} with ({_VALUE})", clause, re.I):

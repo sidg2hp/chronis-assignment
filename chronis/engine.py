@@ -12,11 +12,13 @@ from .answer import Answer
 from .attribution import EvidenceCheck, Scope, answer_preference, check_roles
 from .claims import extract_claims
 from .consent import is_permitted
+from .historical import HistoricalResult, investigate
 from .indexes import Extractor, Indexes, Summary
+from .questions import Question, interpret
 from .retrieval import Encoder, Ranked, fuse, ordered, terms, tokens
 from .ingest import prepare_batch
 from .selection import Selection, select
-from .temporal import Claim, Resolution, reconstruct, resolve
+from .temporal import LOCAL, Claim, Resolution, reconstruct, require_offset, resolve
 from .tombstones import Tombstones
 from .transcript import Transcript
 
@@ -200,7 +202,27 @@ class MemoryEngine:
     def ask_temporal(self, subject: str, predicate: str, *, valid_at: datetime,
                      known_at: datetime | None = None) -> Answer:
         with self._read() as index:
-            return resolve(index.claims.get(subject, ()), predicate, valid_at, known_at).answer()
+            require_offset(valid_at)
+            if known_at is not None:
+                require_offset(known_at)
+            request = Question(subject, predicate, valid_at, known_at or valid_at)
+            return investigate(index, self._records, predicate, request).answer
+
+    def inspect_question(self, question: str, *, valid_at: datetime | None = None,
+                         known_at: datetime | None = None, year: int | None = None,
+                         candidate: Answer | None = None) -> HistoricalResult:
+        """Trace a dated question or revalidate a candidate against a fresh live snapshot."""
+        with self._read() as index:
+            if year is None:
+                years = {row.timestamp.astimezone(LOCAL).year for row in self._records.values()}
+                year = next(iter(years)) if len(years) == 1 else None
+            request = interpret(question, year=year, valid_at=valid_at, known_at=known_at)
+            return investigate(index, self._records, question, request, candidate)
+
+    def ask(self, question: str, *, valid_at: datetime | None = None,
+            known_at: datetime | None = None, year: int | None = None) -> Answer:
+        """Answer a historical question using an explicit or text-supplied date."""
+        return self.inspect_question(question, valid_at=valid_at, known_at=known_at, year=year).answer
 
     def ask_self_report(self, question: str) -> Answer:
         """Exact lookup for simple first-person facts, without temporal inference."""
