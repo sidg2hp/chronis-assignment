@@ -22,13 +22,22 @@ The example has three fictional records. Ravi describes Meera's hobby in the fir
 
 ```sh
 python -m chronis.demo_deletion
-python -m pytest -q tests/test_deletion.py tests/test_tombstones.py
+python -m pytest -q tests/test_deletion.py tests/test_tombstones.py tests/test_restart.py
 ```
 
 The [demo](chronis/demo_deletion.py) uses a temporary database and two fictional
-facts. It confirms a summary cache hit, traces the target across five stores,
-deletes it and reimports the original input. The unrelated control survives.
-The demo reports membership and source IDs without printing transcript bodies.
+facts. It checks that both "What is my compass?" and "Which compass do I own?"
+retrieve the same source, confirms a summary cache hit and deletes that source.
+The first process exits before a fresh process reimports the original rows
+using the same ledger. The paraphrase is the first question after restart.
+The JSON trace shows the original synthetic answer, index hits, summary sources,
+surviving timeline and unrelated control. Keep the trace limited to synthetic data.
+
+`timeline(subject)` orders surviving claims by recording time. It does not infer
+validity intervals. `ask_self_report(question)` recognizes just the two question
+forms above and requires an exact, unambiguous first-person property match.
+The demo exercises a wording change with the same noun. The vector probe runs
+separately from the answer lookup. This test does not measure semantic recall.
 
 ### Use a persistent ledger
 
