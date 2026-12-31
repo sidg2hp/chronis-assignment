@@ -166,6 +166,21 @@ See the [v1 question sheet](docs/evaluation.md) for the evidence, recording cuto
 abstention rules. Run `python -m pytest -q tests/test_evaluation.py` to verify the
 frozen inputs and labels independently of model performance.
 
+### Run the benchmark
+
+Run `python -m chronis.evaluation` from the repository root. It regenerates the
+[metric table](reports/benchmark.md) and [48 per-method traces](reports/benchmark.jsonl).
+The recording cutoff is exclusive at the following local midnight. The engine
+filters future records before extraction and fitting. Revocations always apply.
+
+Hybrid improves Recall@5 on this corpus, while dense has higher MRR and Recall@3.
+Both abstain incorrectly on Q05 and Q24. In Q05 the first relevant record ranks
+second for dense and third for hybrid, but one shared word (“breakfast”) falls
+below the evidence threshold. In Q24 the relevant record m005 ranks 23rd for
+dense and 14th for hybrid. It falls outside both top-five candidate windows.
+Abstention measures the retrieval gate. A positive decision alone cannot establish
+a correct or complete answer.
+
 ## Test
 
 After installing the dependencies, run the suite.
