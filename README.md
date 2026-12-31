@@ -38,13 +38,18 @@ and removes a fixed set of common words.
   for positive scores. No rank cutoff is applied before fusion. Signal scores
   are rounded to 12 decimal places for sorting. Ties use ascending record ID.
 - `engine.compare(query)` includes every row for inspection. `engine.explain(query)`
-  adds a narrow post-ranking diagnostic for questions about reported speech
-  and personal preferences. It does not certify that a claim is true.
+  gives a reason for every role decision. `engine.eligible(query)` filters the
+  results. `engine.ask_attributed(query)` handles explicit preference statements
+  in a small set of English forms. It qualifies third-party reports, requires
+  self-reports for “personally” and abstains on missing or ambiguous support.
+  Confidence here describes the explicit attribution only.
 
-Both indexes and the fitted projection are rebuilt after deletion. The trace
-shows why raw retrieval can be misleading. The token `prefer` is absent, so
-the second query scores only the name Ravi. His statements about Meera do not
-establish his own preference. These probes are separate from the frozen benchmark.
+Both indexes and the fitted projection are rebuilt after deletion. Normalizing
+preference vocabulary (including “likes” and “favourite”) lets the second probe
+match more than a name. Record m002 ranks first for both probes. Ravi is the
+speaker and Meera is the subject. The first question asks for that pair, while
+the second requires Ravi as the subject. See the one-record control in the
+report for the reverse error. These probes are separate from the frozen benchmark.
 
 ## Trace a deletion
 
