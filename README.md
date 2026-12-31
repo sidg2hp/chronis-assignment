@@ -241,6 +241,63 @@ The loader rejects the entire batch for duplicate IDs, repeated JSON keys or mal
 
 The [transcript parser](chronis/transcript.py) accepts exactly those eight fields. The project's timestamp format uses a calendar date, uppercase `T`, hours (`00`–`23`) and minutes, optional seconds with up to six decimal places, and a required zone (`Z`, `+05:30` or `-0300`, for example). Use `Transcript.parse(row)` for decoded JSON. Direct Python construction requires an aware `datetime`. String booleans such as `"false"` are invalid.
 
+## Validate the answer
+
+Run `python -m chronis.replay_answers` to execute [all 24 questions](reports/answers.md)
+and write the [five-field responses](reports/answers.jsonl). Only the question
+and recording cutoff enter the engine. The replay checks status, evidence
+membership and schema. Use the generated answers and frozen rubrics for wording review.
+
+```json
+{
+  "answer": "Aisha said they were not running then. They would join the runs if they lived near the lake.",
+  "status": "supported",
+  "evidence_ids": ["m005"],
+  "claim_type": "conditional",
+  "confidence": 1.0
+}
+```
+
+Here the evidence supports what Aisha said. The conditional clause provides
+no evidence that Aisha lived near the lake or actually joined the runs.
+
+### How much evidence is enough?
+
+| Status | Decision | Example |
+|---|---|---|
+| `supported` | Every requested part has eligible support. Preserve attribution and qualifications. | A speaker reports someone else's preference. The answer names the speaker and the owner. |
+| `uncertain` | A source explicitly limits the possibilities. Report only those alternatives. | A record gives either 08:15 or 08:45 for arrival. Both times are cited together. |
+| `contradiction` | Incompatible reports refer to the same event and no source resolves them. | The same purchase has totals of 8,400 and 7,800 rupees. Keep both accounts. |
+| `insufficient_evidence` | A required fact, date, role or link is missing, unsafe, withdrawn or ambiguous. Return no citations. | An increase in running distance cannot establish why someone quit. |
+
+Confidence describes single-value support. The scores are uncalibrated.
+It is 1.0 for supported renderings, 0.5 for an explicitly bounded pair of
+possibilities and 0.0 for an unresolved conflict or abstention. The frozen
+suite has no uncertain cases. [Additional tests](tests/test_grounding.py)
+exercise alternatives, a vague recollection, missing links and tampered responses.
+
+### Validate across sessions
+
+- [Event extraction](chronis/events.py) binds each observation to the speaker,
+  subject, source, recording date and relevant event date. [Selection](chronis/event_query.py)
+  joins compatible reports. A planned venue, cancellation and actual delivery must
+  agree on the project, participant, date and locations. A missing step blocks
+  the complete answer. Historical event reports use the supplied knowledge
+  cutoff, defaulting to the latest permitted recording.
+- For independent dated properties, the engine resolves each point separately.
+  Try “What was my breakfast drink on March 25 and what was my running distance
+  on May 26?” Without a separate knowledge cutoff, each point uses its own date.
+- [Composition](chronis/composition.py) checks the proposed response after
+  generation. It extracts the cited events again from the permitted rows,
+  verifies the complete chain and compares the five fields with the constrained
+  rendering. A valid ID cannot rescue a different subject, an invented cause,
+  an altered date or an omitted competing account.
+- The [output checks](chronis/policy.py) reject disallowed labels, unapproved
+  wording and missing citations. A final consent check closes the read. A
+  concurrent withdrawal blocks release and requires a successful rebuild.
+  To test a proposed response against a fresh snapshot, pass an `Answer` as
+  `candidate` to `engine.inspect_question(question, candidate=proposal)`.
+
 ## Answer contract
 
 The [answer model](chronis/answer.py) accepts exactly five fields. Use `Answer.parse(row)` on a Python dictionary and `to_json()` to serialize it. This example exercises the model independently of the CLI.
@@ -300,12 +357,14 @@ python -m unittest discover -s tests -v
 
 ## Scope
 
-The English parser supports single-property historical lookups, including
-requests for an explicit change date. It can miss unfamiliar phrasing or
-misinterpret ambiguous statements. Multi-event explanations and open-ended
-conversation remain outside its scope. The validator permits constrained
-renderings and uses a finite label filter. It cannot establish that a source
-is truthful. The frozen benchmark measures retrieval and abstention.
+The English parser supports dated properties, comparisons and selected event
+sequences. Event extraction is rule-based and handles a bounded vocabulary
+and set of sentence structures. Unfamiliar wording and overlapping episodes
+can cause abstentions or misinterpretations. The validator checks agreement
+with extracted source claims and constrained wording. It cannot prove the
+source truthful, detect every possible label or independently correct a
+mistake in the extraction rules. The retrieval benchmark and answer replay
+measure separate stages on the same development data.
 The low-level batch helpers depend on the caller supplying current tombstones.
 
 Use fictional examples only. Never commit recordings, personal transcripts or local databases.

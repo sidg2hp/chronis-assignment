@@ -1,0 +1,24 @@
+{"answer": "Running paused for the field trip from 2026-02-09 through 2026-02-15. Weekday runs resumed at three kilometres on 2026-02-16.", "status": "supported", "evidence_ids": ["m011", "m013"], "claim_type": "event_sequence", "confidence": 1.0}
+{"answer": "On 2026-04-06, the regular distance rose from three to five kilometres. The temporary plan was two kilometres during the path closure from 2026-05-25 through 2026-05-29. After reopening, the distance was back to five kilometres.", "status": "supported", "evidence_ids": ["m024", "m038", "m040"], "claim_type": "event_sequence", "confidence": 1.0}
+{"answer": "On 2026-05-15, Friday caption work moved from home to the studio. On 2026-06-26, work was at home because the studio was being painted. On 2026-07-03, caption work was back at the studio.", "status": "supported", "evidence_ids": ["m036", "m045", "m047"], "claim_type": "event_sequence", "confidence": 1.0}
+{"answer": "Meera planned to take the prints to Cedar Hall on 2026-06-12. Cedar Hall cancelled and Meera moved the delivery to Birch Studio. Meera delivered the prints at Birch Studio on the morning of 2026-06-12.", "status": "supported", "evidence_ids": ["m007", "m017", "m042"], "claim_type": "event_sequence", "confidence": 1.0}
+{"answer": "filter coffee", "status": "supported", "evidence_ids": ["m001", "m019"], "claim_type": "sustained_update", "confidence": 1.0}
+{"answer": "masala tea, effective 2026-03-20.", "status": "supported", "evidence_ids": ["m026"], "claim_type": "sustained_update", "confidence": 1.0}
+{"answer": "Ravi reported paying 8400 rupees for the Kestrel camera on 2026-01-22.", "status": "supported", "evidence_ids": ["m006"], "claim_type": "payment", "confidence": 1.0}
+{"answer": "Aisha's last delivered print was labelled LARK-27. The number appeared on their dispatch card.", "status": "supported", "evidence_ids": ["m048"], "claim_type": "label", "confidence": 1.0}
+{"answer": "Meera delivered the prints at Birch Studio on the morning of 2026-06-12.", "status": "supported", "evidence_ids": ["m042"], "claim_type": "delivery", "confidence": 1.0}
+{"answer": "Aisha claimed sole entrance duty from noon to 2 pm on 2026-06-12.", "status": "supported", "evidence_ids": ["m022"], "claim_type": "shift", "confidence": 1.0}
+{"answer": "On 2026-06-01, Meera confirmed a preference for jasmine tea. On 2026-07-18, Ravi ordered jasmine tea for Meera.", "status": "supported", "evidence_ids": ["m041", "m050"], "claim_type": "event_sequence", "confidence": 1.0}
+{"answer": "Insufficient evidence.", "status": "insufficient_evidence", "evidence_ids": [], "claim_type": "unknown", "confidence": 0.0}
+{"answer": "On 2026-05-07, you confirmed masala tea for breakfast.", "status": "supported", "evidence_ids": ["m034"], "claim_type": "confirmation", "confidence": 1.0}
+{"answer": "Aisha reported that Ravi paid 7800 rupees for the Kestrel camera on 2026-01-22.", "status": "supported", "evidence_ids": ["m015"], "claim_type": "payment", "confidence": 1.0}
+{"answer": "Ravi reported paying 8400 rupees for the Kestrel camera on 2026-01-22. Aisha reported that Ravi paid 7800 rupees for the Kestrel camera on 2026-01-22.", "status": "contradiction", "evidence_ids": ["m006", "m015"], "claim_type": "unresolved_contradiction", "confidence": 0.0}
+{"answer": "Aisha claimed sole entrance duty from noon to 2 pm on 2026-06-12. Ravi claimed sole entrance duty from noon to 2 pm on 2026-06-12.", "status": "contradiction", "evidence_ids": ["m022", "m031"], "claim_type": "unresolved_contradiction", "confidence": 0.0}
+{"answer": "Ravi called the comment about labelling 400 photos sarcasm and asked to split the pile.", "status": "supported", "evidence_ids": ["m030"], "claim_type": "sarcasm", "confidence": 1.0}
+{"answer": "Insufficient evidence.", "status": "insufficient_evidence", "evidence_ids": [], "claim_type": "unknown", "confidence": 0.0}
+{"answer": "Insufficient evidence.", "status": "insufficient_evidence", "evidence_ids": [], "claim_type": "unknown", "confidence": 0.0}
+{"answer": "Insufficient evidence.", "status": "insufficient_evidence", "evidence_ids": [], "claim_type": "unknown", "confidence": 0.0}
+{"answer": "Insufficient evidence.", "status": "insufficient_evidence", "evidence_ids": [], "claim_type": "unknown", "confidence": 0.0}
+{"answer": "Insufficient evidence.", "status": "insufficient_evidence", "evidence_ids": [], "claim_type": "unknown", "confidence": 0.0}
+{"answer": "Insufficient evidence.", "status": "insufficient_evidence", "evidence_ids": [], "claim_type": "unknown", "confidence": 0.0}
+{"answer": "Aisha said they were not running then. They would join the runs if they lived near the lake.", "status": "supported", "evidence_ids": ["m005"], "claim_type": "conditional", "confidence": 1.0}
