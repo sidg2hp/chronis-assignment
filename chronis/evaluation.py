@@ -81,7 +81,9 @@ def report(rows: list[dict]) -> str:
         "full positive ranking and zero for a miss. Seven empty gold sets are excluded.",
         "",
         "Abstention accuracy measures a retrieval decision across all 24 cases. For both "
-        "rankings the gate abstains if no top-five candidate survives. Recognized role "
+        "rankings the gate abstains if no top-five candidate survives. For recognized "
+        "historical questions, only active claims known by the cutoff qualify. "
+        "This shared post-ranking test leaves both raw ranking orders intact. Recognized role "
         "questions use the attribution check. Other questions require two shared terms "
         "excluding participant names, or a shared hyphenated numeric identifier. The gate "
         "rejects selected command cues and conditional statements outside conditional queries.",

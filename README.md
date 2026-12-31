@@ -67,6 +67,43 @@ recording times and the source of each inferred end date.
 | Camera payment | Jan 22 | Jan 31 | 8,400 rupees | m006 |
 | Camera payment | Jan 22 | Mar 1 | Conflicting reports of 8,400 and 7,800 rupees | m006, m015 |
 
+### Ask a dated question
+
+```python
+from chronis.engine import MemoryEngine
+
+engine = MemoryEngine("local/demo.sqlite")
+with open("data/dataset.jsonl", encoding="utf-8") as source:
+    engine.ingest(source)
+for question in (
+    "What was my breakfast drink on March 25 as known then?",
+    "As known on April 11, what did I drink for breakfast on March 25?",
+):
+    trace = engine.inspect_question(question)
+    print(trace.eligible_ids, trace.answer.to_json())
+```
+
+Use `engine.ask(question)` when you only need the five-field answer. Date-only
+questions include the entire local day. Supply the year in the question or
+pass `year=` for a multi-year corpus. For precise instants, pass timezone-aware
+`valid_at` and `known_at`. Incompatible dates trigger abstention.
+
+The [question parser](chronis/questions.py) separates the requested date from
+what was known then. [Change extraction](chronis/changes.py) handles date
+modifiers before or after an assertion, day-first and month-first dates,
+ISO dates, and property aliases. For example, “Starting 20 March, I replaced
+coffee with masala tea at breakfast” and “I changed my morning beverage to
+masala tea as of 2026-03-20” identify the same change in a 2026 recording.
+
+[Historical retrieval](chronis/historical.py) refits LSA and BM25 on permitted
+records through the cutoff, adds extracted property terms and ranks the
+positive matches. This extra work per query is practical for the small corpus.
+Only active, retrieved sources can be cited. [Validation](chronis/validator.py)
+checks the five fields against those sources, rejects modified wording or dates
+and requires both sides of a conflict. A requested change date must have explicit
+support. A recording timestamp alone cannot supply it. The final ledger check
+blocks a stale read if a source was revoked during generation.
+
 Use an ingested `MemoryEngine` and timezone-aware instants. The exact property
 names are visible in `engine.timeline("user")`.
 
@@ -238,9 +275,13 @@ The recording cutoff is exclusive at the following local midnight. The engine
 filters future records before extraction and fitting. Revocations always apply.
 
 Hybrid improves Recall@5 on this corpus, while dense has higher MRR and Recall@3.
-Both abstain incorrectly on Q05 and Q24. In Q05 the first relevant record ranks
-second for dense and third for hybrid, but one shared word (“breakfast”) falls
-below the evidence threshold. In Q24 the relevant record m005 ranks 23rd for
+Both now make 23 of 24 correct abstention decisions. The shared historical
+check tests the top five against active evidence. This fixes the prior Q05
+miss while preserving the original raw rankings. For Q05 the dense top five
+contain m001, while the hybrid top five contain both m001 and m019. The
+benchmark uses the original transcript tokens for rank comparability.
+The live question API also indexes normalized property terms. In Q24 the
+relevant record m005 ranks 23rd for
 dense and 14th for hybrid. It falls outside both top-five candidate windows.
 Abstention measures the retrieval gate. A positive decision alone cannot establish
 a correct or complete answer.
@@ -261,11 +302,12 @@ python -m unittest discover -s tests -v
 
 ## Scope
 
-[Claim extraction](chronis/claims.py) recognizes a limited set of English forms
-for preferences, routines, payments and dated events. Unrecognized wording can
-leave gaps. The point-in-time API uses an exact subject and property. It does
-not interpret arbitrary natural-language questions or validate free-form
-generated claims. The frozen benchmark still measures retrieval alone.
+The English parser supports single-property historical lookups, including
+requests for an explicit change date. It can miss unfamiliar phrasing or
+misinterpret ambiguous statements. Multi-event explanations and open-ended
+conversation remain outside its scope. The validator permits constrained
+renderings and uses a finite label filter. It cannot establish that a source
+is truthful. The frozen benchmark measures retrieval and abstention.
 The low-level batch helpers depend on the caller supplying current tombstones.
 
 Use fictional examples only. Never commit recordings, personal transcripts or local databases.

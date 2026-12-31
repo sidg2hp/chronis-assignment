@@ -50,6 +50,18 @@ class QuestionTests(unittest.TestCase):
         self.engine.ingest(self.rows, recorded_before=datetime(2026, 3, 26, tzinfo=LOCAL))
         self.assertEqual(self.engine.inspect_question(THEN), early)
 
+    def test_benchmark_rebuilds_on_the_earlier_cutoff_and_keeps_raw_orders(self):
+        early = self.engine.evaluate_query(THEN)
+        late = self.engine.evaluate_query(LATER)
+        for method in ("dense", "hybrid"):
+            self.assertNotIn("m026", early[method].ranking)
+            self.assertTrue(early[method].eligible)
+            self.assertTrue(set(early[method].eligible) <= {"m001", "m019"})
+            self.assertEqual(late[method].eligible, ("m026",))
+        self.engine.ingest(self.rows, recorded_before=datetime(2026, 3, 26, tzinfo=LOCAL))
+        self.assertEqual(early["dense"].ranking, self.engine.similar(THEN))
+        self.assertEqual(early["hybrid"].ranking, self.engine.hybrid(THEN))
+
     def test_frozen_questions_are_executed_as_text(self):
         questions = {c["id"]: c["question"] for c in map(
             json.loads, (ROOT / "data/evaluation.jsonl").read_text(encoding="utf-8").splitlines())}

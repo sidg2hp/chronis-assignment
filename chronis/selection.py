@@ -19,13 +19,16 @@ class Selection:
 
 
 def select(query: str, hits: tuple[Ranked, ...], records: dict[str, Transcript],
-           method: str, k: int = 5) -> Selection:
+           method: str, k: int = 5, *, temporal_sources: set[str] | None = None) -> Selection:
     if method == "dense":
         ranked = sorted((h for h in hits if h.cosine > 0), key=lambda h: h.dense_rank)
     elif method == "hybrid":
         ranked = [h for h in hits if h.rrf > 0]
     else:
         raise ValueError("Unknown retrieval method")
+    if temporal_sources is not None:
+        return Selection(tuple(h.record_id for h in ranked),
+                         tuple(h.record_id for h in ranked[:k] if h.record_id in temporal_sources))
     scope = Scope.parse(query)
     names = {word for r in records.values() for word in tokens(r.speaker + " " + r.subject)}
     topic = set(terms(tokens(query))) - names

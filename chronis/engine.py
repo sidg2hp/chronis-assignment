@@ -12,7 +12,7 @@ from .answer import Answer
 from .attribution import EvidenceCheck, Scope, answer_preference, check_roles
 from .claims import extract_claims
 from .consent import is_permitted
-from .historical import HistoricalResult, investigate
+from .historical import HistoricalResult, investigate, lookup
 from .indexes import Extractor, Indexes, Summary
 from .questions import Question, interpret
 from .retrieval import Encoder, Ranked, fuse, ordered, terms, tokens
@@ -140,9 +140,22 @@ class MemoryEngine:
     def evaluate_query(self, query: str) -> dict[str, Selection]:
         """Evaluate both orders and their evidence gates on the same locked snapshot."""
         with self._read() as index:
+            request = interpret(query, year=self._calendar_year())
+            records = self._records
+            temporal_sources = None
+            if request is not None:
+                if index.snapshot_at is not None and request.known_at < index.snapshot_at:
+                    records = {k: r for k, r in records.items() if r.timestamp <= request.known_at}
+                    index = Indexes.build(records.values(), self._extract, self._embed)
+                state = lookup(index, request)
+                temporal_sources = {c.source_id for c in state.active} if state else set()
             hits = self._compare(index, query)
-            return {method: select(query, hits, self._records, method)
+            return {method: select(query, hits, records, method, temporal_sources=temporal_sources)
                     for method in ("dense", "hybrid")}
+
+    def _calendar_year(self) -> int | None:
+        years = {row.timestamp.astimezone(LOCAL).year for row in self._records.values()}
+        return next(iter(years)) if len(years) == 1 else None
 
     def explain(self, query: str) -> tuple[EvidenceCheck, ...]:
         """Inspect attribution without using speaker/subject checks to rank."""
@@ -214,8 +227,7 @@ class MemoryEngine:
         """Trace a dated question or revalidate a candidate against a fresh live snapshot."""
         with self._read() as index:
             if year is None:
-                years = {row.timestamp.astimezone(LOCAL).year for row in self._records.values()}
-                year = next(iter(years)) if len(years) == 1 else None
+                year = self._calendar_year()
             request = interpret(question, year=year, valid_at=valid_at, known_at=known_at)
             return investigate(index, self._records, question, request, candidate)
 
