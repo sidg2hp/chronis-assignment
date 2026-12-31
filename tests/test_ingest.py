@@ -26,6 +26,19 @@ class IngestionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Duplicate transcript ID on line 2"):
                 load_permitted(batch, tombstones=set())
 
+    def test_duplicate_ids_reject_the_entire_batch(self):
+        batch = [record("a"), record("b"), record("a", text="A different fact")]
+        with self.assertRaisesRegex(ValueError, "Duplicate transcript ID on line 3"):
+            load_permitted(batch, tombstones=set())
+
+    def test_string_booleans_rejected_before_consent(self):
+        for flag in ("is_deleted", "off_record"):
+            for value in ("false", "true"):
+                with self.subTest(flag=flag, value=value), self.assertRaisesRegex(
+                    ValueError, "Invalid transcript on line 1"
+                ):
+                    load_permitted([record("a", **{flag: value})], tombstones=set())
+
     def test_repeated_privacy_key_cannot_override_the_first_value(self):
         ambiguous = '{"off_record": true, ' + record("a")[1:]
         with self.assertRaisesRegex(ValueError, "Invalid transcript on line 1"):
