@@ -8,9 +8,10 @@ from pathlib import Path
 from threading import Lock
 
 from .answer import Answer
+from .attribution import EvidenceCheck, check_roles
 from .consent import is_permitted
 from .indexes import Claim, Extractor, Indexes, Summary, extract_self_report
-from .retrieval import Encoder, Ranked, fuse, ordered, tokens
+from .retrieval import Encoder, Ranked, fuse, ordered, terms, tokens
 from .ingest import prepare_batch
 from .tombstones import Tombstones
 from .transcript import Transcript
@@ -115,9 +116,23 @@ class MemoryEngine:
     def compare(self, query: str) -> tuple[Ranked, ...]:
         """Score one permitted snapshot. Retain zero-vote rows for auditing."""
         with self._read() as index:
-            dense = index.retrieval.dense(query)
-            self._current()
-            return fuse(dense, index.retrieval.bm25(query))
+            return self._compare(index, query)
+
+    def document_frequencies(self, query: str) -> dict[str, int]:
+        """Show which normalized query terms occur in the permitted vocabulary."""
+        with self._read() as index:
+            return {term: index.retrieval.df[term] for term in terms(tokens(query))}
+
+    def _compare(self, index: Indexes, query: str) -> tuple[Ranked, ...]:
+        dense = index.retrieval.dense(query)
+        self._current()
+        return fuse(dense, index.retrieval.bm25(query))
+
+    def explain(self, query: str) -> tuple[EvidenceCheck, ...]:
+        """Inspect attribution without using speaker/subject checks to rank."""
+        with self._read() as index:
+            return tuple(check_roles(query, hit, self._records[hit.record_id])
+                         for hit in self._compare(index, query))
 
     def hybrid(self, query: str) -> tuple[str, ...]:
         """Rank the union of positive dense and lexical hits by reciprocal rank."""

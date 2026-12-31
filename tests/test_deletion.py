@@ -44,6 +44,8 @@ class DeletionTests(unittest.TestCase):
     def assert_blocked(self, engine):
         for read, arg in ((engine.search, "green"), (engine.similar, "navigation instrument"),
                           (engine.compare, "compass"), (engine.hybrid, "compass"),
+                          (engine.explain, "What does Ravi prefer?"),
+                          (engine.document_frequencies, "compass"),
                           (engine.summary, "user"), (engine.trace, "keep"),
                           (engine.timeline, "user"),
                           (engine.ask_self_report, "Which compass do I own?")):

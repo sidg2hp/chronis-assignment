@@ -76,3 +76,26 @@ class RankingTests(unittest.TestCase):
             clean = MemoryEngine(Path(tmp) / "reference.sqlite")
             clean.ingest(x for x in lines if json.loads(x)["id"] != "m002")
             self.assertEqual(self.engine.compare("Meera jasmine"), clean.compare("Meera jasmine"))
+
+    def test_role_check_does_not_turn_meeras_preference_into_ravis(self):
+        path = Path(__file__).resolve().parents[1] / "data" / "dataset.jsonl"
+        self.engine.ingest(path.read_text(encoding="utf-8").splitlines())
+        speech = "What did Ravi say about Meera?"
+        preference = "What does Ravi prefer?"
+        reports = self.engine.explain(speech)
+        self.assertEqual(tuple(r.scores for r in reports), self.engine.compare(speech))
+        self.assertEqual({r.scores.record_id for r in reports if r.candidate}, {"m002", "m050"})
+        self.assertFalse(any(r.candidate for r in self.engine.explain(preference)))
+        self.assertEqual(self.engine.document_frequencies(preference), {"ravi": 11, "prefer": 0})
+        self.engine.delete("m050")
+        self.assertEqual(self.engine.document_frequencies(preference)["ravi"], 10)
+        self.assertEqual([r.scores.record_id for r in self.engine.explain(speech) if r.candidate],
+                         ["m002"])
+
+    def test_personal_preference_check_accepts_a_direct_statement(self):
+        self.engine.ingest([json.dumps(dict(
+            id="self", timestamp="2026-01-01T00:00:00Z", speaker="Uma", subject="Uma",
+            text="I prefer pears.", is_deleted=False, off_record=False, session_id="s",
+        ))])
+        self.assertTrue(self.engine.explain("What does Uma prefer?")[0].candidate)
+        self.assertFalse(self.engine.explain("What does Ravi prefer?")[0].candidate)
