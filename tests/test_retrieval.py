@@ -86,7 +86,7 @@ class RankingTests(unittest.TestCase):
         self.assertEqual(tuple(r.scores for r in reports), self.engine.compare(speech))
         self.assertEqual({r.scores.record_id for r in reports if r.candidate}, {"m002", "m050"})
         self.assertFalse(any(r.candidate for r in self.engine.explain(preference)))
-        self.assertEqual(self.engine.document_frequencies(preference), {"ravi": 11, "prefer": 0})
+        self.assertEqual(self.engine.document_frequencies(preference), {"ravi": 11, "prefer": 3})
         self.engine.delete("m050")
         self.assertEqual(self.engine.document_frequencies(preference)["ravi"], 10)
         self.assertEqual([r.scores.record_id for r in self.engine.explain(speech) if r.candidate],

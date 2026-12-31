@@ -8,7 +8,7 @@ from pathlib import Path
 from threading import Lock
 
 from .answer import Answer
-from .attribution import EvidenceCheck, check_roles
+from .attribution import EvidenceCheck, answer_preference, check_roles
 from .consent import is_permitted
 from .indexes import Claim, Extractor, Indexes, Summary, extract_self_report
 from .retrieval import Encoder, Ranked, fuse, ordered, terms, tokens
@@ -133,6 +133,16 @@ class MemoryEngine:
         with self._read() as index:
             return tuple(check_roles(query, hit, self._records[hit.record_id])
                          for hit in self._compare(index, query))
+
+    def eligible(self, query: str) -> tuple[str, ...]:
+        """Return role-compatible candidates, without changing the raw ranking."""
+        return tuple(c.scores.record_id for c in self.explain(query) if c.candidate)
+
+    def ask_attributed(self, query: str) -> Answer:
+        with self._read() as index:
+            rows = [self._records[hit.record_id] for hit in self._compare(index, query)
+                    if check_roles(query, hit, self._records[hit.record_id]).candidate]
+            return answer_preference(rows)
 
     def hybrid(self, query: str) -> tuple[str, ...]:
         """Rank the union of positive dense and lexical hits by reciprocal rank."""

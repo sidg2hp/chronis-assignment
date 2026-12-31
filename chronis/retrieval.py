@@ -24,7 +24,17 @@ def tokens(text: str) -> list[str]:
 
 
 def terms(words: Iterable[str]) -> Counter[str]:
-    return Counter(word for word in words if word not in _STOP)
+    # Normalize both queries and documents. Avoid treating "like usual" as a preference.
+    counts = Counter()
+    previous = None
+    for word in words:
+        if word in {"prefers", "preferred", "preference", "preferences", "likes",
+                    "favourite", "favorite"} or (word == "like" and previous in {"i", "we"}):
+            word = "prefer"
+        if word not in _STOP:
+            counts[word] += 1
+        previous = word
+    return counts
 
 
 def document_terms(words: Iterable[str], speaker: str, subject: str) -> Counter[str]:
