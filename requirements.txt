@@ -1,2 +1,2 @@
-# Test runner. The checker has no third-party runtime dependencies.
+numpy>=2.0,<3
 pytest==8.4.2

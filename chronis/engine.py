@@ -1,6 +1,5 @@
 """Single-process memory store with a durable consent boundary."""
 
-import math
 import re
 import sqlite3
 from collections.abc import Iterable, Iterator
@@ -10,8 +9,8 @@ from threading import Lock
 
 from .answer import Answer
 from .consent import is_permitted
-from .indexes import (Claim, Encoder, Extractor, Indexes, Summary, extract_self_report,
-                      feature_vector, tokens)
+from .indexes import Claim, Extractor, Indexes, Summary, extract_self_report
+from .retrieval import Encoder, Ranked, fuse, ordered, tokens
 from .ingest import prepare_batch
 from .tombstones import Tombstones
 from .transcript import Transcript
@@ -22,7 +21,7 @@ class MemoryUnavailable(RuntimeError):
 
 
 class MemoryEngine:
-    def __init__(self, db_path: str | Path, *, embed: Encoder = feature_vector,
+    def __init__(self, db_path: str | Path, *, embed: Encoder | None = None,
                  extract: Extractor = extract_self_report):
         self._ledger = Tombstones(db_path)
         self._lock = Lock()
@@ -30,7 +29,7 @@ class MemoryEngine:
         self._extract = extract
         self._records: dict[str, Transcript] = {}
         self._pending: set[str] = set()
-        self._state: Indexes | None = Indexes()
+        self._state: Indexes | None = Indexes.build((), extract, embed)
 
     def _revoked(self) -> frozenset[str]:
         try:
@@ -110,17 +109,19 @@ class MemoryEngine:
     def similar(self, query: str) -> tuple[str, ...]:
         """Return positive cosine matches in descending order, then ID order."""
         with self._read() as index:
-            vector = tuple(float(x) for x in self._embed(query))
+            scores = index.retrieval.dense(query)
+            return tuple(key for key in ordered(scores) if scores[key] > 0)
+
+    def compare(self, query: str) -> tuple[Ranked, ...]:
+        """Score one permitted snapshot. Retain zero-vote rows for auditing."""
+        with self._read() as index:
+            dense = index.retrieval.dense(query)
             self._current()
-            norm = math.hypot(*vector)
-            scores = {}
-            for key, stored in index.vectors.items():
-                denom = norm * math.hypot(*stored)
-                if denom:
-                    dot = sum(x * y for x, y in zip(vector, stored, strict=True))
-                    if dot > 0:
-                        scores[key] = dot / denom
-            return tuple(sorted(scores, key=lambda key: (-scores[key], key)))
+            return fuse(dense, index.retrieval.bm25(query))
+
+    def hybrid(self, query: str) -> tuple[str, ...]:
+        """Rank the union of positive dense and lexical hits by reciprocal rank."""
+        return tuple(hit.record_id for hit in self.compare(query) if hit.rrf > 0)
 
     def summary(self, subject: str) -> Summary:
         with self._read() as index:
@@ -158,7 +159,8 @@ class MemoryEngine:
             return {
                 "active": record_id in self._records,
                 "keyword": any(record_id in ids for ids in index.postings.values()),
-                "vector": record_id in index.vectors,
+                "vector": record_id in index.retrieval.vectors,
+                "bm25": record_id in index.retrieval.counts,
                 "claim": any(c.source_id == record_id for group in index.claims.values()
                              for c in group),
                 "summary": any(record_id in s.evidence_ids for s in index.summaries.values()),

@@ -1,28 +1,14 @@
 """Disposable in-memory indexes. All entries share one publication boundary."""
 
-import math
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
-from zlib import crc32
 
+from .retrieval import Encoder, RetrievalIndex, document_terms, tokens
 from .transcript import Transcript
 
-Encoder = Callable[[str], Sequence[float]]
 Extractor = Callable[[Transcript], Iterable[tuple[str, str]]]
-
-
-def tokens(text: str) -> list[str]:
-    return re.findall(r"\w+(?:-\w+)*", text.casefold())
-
-
-def feature_vector(text: str) -> list[float]:
-    """Offline token counts for testing vector lifecycle, not semantic inference."""
-    vector = [0.0] * 256
-    for term in tokens(text):
-        vector[crc32(term.encode()) % len(vector)] += 1.0
-    return vector
 
 
 def extract_self_report(row: Transcript) -> tuple[tuple[str, str], ...]:
@@ -52,28 +38,26 @@ class Summary:
 
 @dataclass(slots=True)
 class Indexes:
+    retrieval: RetrievalIndex
     postings: dict[str, set[str]] = field(default_factory=dict)
-    vectors: dict[str, tuple[float, ...]] = field(default_factory=dict)
     claims: dict[str, list[Claim]] = field(default_factory=dict)
     summaries: dict[str, Summary] = field(default_factory=dict)
 
     @classmethod
-    def build(cls, records: Iterable[Transcript], extract: Extractor, embed: Encoder) -> "Indexes":
-        state = cls()
-        width = None
+    def build(cls, records: Iterable[Transcript], extract: Extractor, embed: Encoder | None) -> "Indexes":
+        counts, texts, claims, postings = {}, {}, {}, {}
         for row in records:
             for predicate, value in extract(row):
                 claim = Claim(row.subject, predicate, value, row.id, row.timestamp)
-                state.claims.setdefault(row.subject, []).append(claim)
-            for term in tokens(row.text):
-                state.postings.setdefault(term, set()).add(row.id)
-            vector = tuple(float(x) for x in embed(row.text))
-            if width is None:
-                width = len(vector)
-            if not vector or len(vector) != width or not all(map(math.isfinite, vector)):
-                raise ValueError("Invalid embedding")
-            state.vectors[row.id] = vector
-        return state
+                claims.setdefault(row.subject, []).append(claim)
+            words = tokens(row.text)
+            for term in words:
+                postings.setdefault(term, set()).add(row.id)
+            # Speech often omits names. Add each missing participant once,
+            # identically for LSA and BM25. Preserve the roles for later checks.
+            counts[row.id] = document_terms(words, row.speaker, row.subject)
+            texts[row.id] = row.text
+        return cls(RetrievalIndex(counts, texts, embed), postings, claims)
 
     def summary(self, subject: str) -> Summary:
         if subject not in self.summaries:
