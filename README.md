@@ -4,7 +4,7 @@ Chronis is a Python project for answering questions about changing preferences a
 
 ## Try it
 
-Run from the repository root with Python 3.11 or newer. The current checker and tests use only the standard library.
+Run from the repository root with Python 3.11 or newer. The checker uses only the standard library.
 
 ```sh
 python -m chronis examples/consent.jsonl
@@ -24,7 +24,36 @@ Each UTF-8 JSONL line must have a unique `id`, a timezone-aware ISO 8601 `timest
 
 The loader rejects the entire batch for duplicate IDs, repeated JSON keys or malformed records. An error identifies the line without printing the transcript. The CLI exits with 1 for invalid records and 2 for unreadable files or invalid UTF-8.
 
+The [transcript parser](chronis/transcript.py) accepts exactly those eight fields. The project's timestamp format uses a calendar date, uppercase `T`, hours (`00`–`23`) and minutes, optional seconds with up to six decimal places, and a required zone (`Z`, `+05:30` or `-0300`, for example). Use `Transcript.parse(row)` for decoded JSON. Direct Python construction requires an aware `datetime`. String booleans such as `"false"` are invalid.
+
+## Answer contract
+
+The [answer model](chronis/answer.py) accepts exactly five fields. Use `Answer.parse(row)` on a Python dictionary and `to_json()` to serialize it. This example exercises the model independently of the CLI.
+
+```python
+from chronis.answer import Answer
+
+response = Answer.parse({
+    "answer": "Insufficient evidence.",
+    "status": "insufficient_evidence",
+    "evidence_ids": [],
+    "claim_type": "unknown",
+    "confidence": 0.0,
+})
+print(response.to_json())
+```
+
+Allowed statuses are `supported`, `uncertain`, `insufficient_evidence` and `contradiction`. The model requires nonblank answer and claim type strings. This project uses distinct, nonblank string IDs in a list and finite float confidence values from `0.0` to `1.0` inclusive. Integers and booleans are rejected. Structural validation alone cannot establish that a citation is permitted or supports the answer.
+
 ## Test
+
+Install the test runner once with `python -m pip install -r requirements.txt`, then run the suite.
+
+```sh
+python -m pytest -q
+```
+
+The current tests also run with the standard library.
 
 ```sh
 python -m unittest discover -s tests -v

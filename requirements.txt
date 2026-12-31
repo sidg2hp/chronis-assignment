@@ -1,0 +1,2 @@
+# Test runner. The checker has no third-party runtime dependencies.
+pytest==8.4.2
