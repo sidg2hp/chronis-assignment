@@ -99,3 +99,13 @@ class RankingTests(unittest.TestCase):
         ))])
         self.assertTrue(self.engine.explain("What does Uma prefer?")[0].candidate)
         self.assertFalse(self.engine.explain("What does Ravi prefer?")[0].candidate)
+
+    def test_conditional_wording_preserves_speaker_and_does_not_prove_cessation(self):
+        path = Path(__file__).resolve().parents[1] / "data" / "dataset.jsonl"
+        self.engine.ingest(path.read_text(encoding="utf-8").splitlines())
+        query = "What did Aisha say about running and under what condition would she run?"
+        for result in self.engine.evaluate_query(query).values():
+            self.assertIn("m005", result.ranking[:5])
+            self.assertEqual(result.eligible, ("m005",))
+        for result in self.engine.evaluate_query("Why did I quit running in April?").values():
+            self.assertTrue(result.abstain)

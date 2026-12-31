@@ -46,7 +46,7 @@ and removes a fixed set of common words.
 
 Both indexes and the fitted projection are rebuilt after deletion. Normalizing
 preference vocabulary (including “likes” and “favourite”) lets the second probe
-match more than a name. Record m002 ranks first for both probes. Ravi is the
+match more than a name. Record m050 leads the reporting probe and m002 leads the preference probe. Ravi is the
 speaker and Meera is the subject. The first question asks for that pair, while
 the second requires Ravi as the subject. See the one-record control in the
 report for the reverse error. These probes are separate from the frozen benchmark.
@@ -274,17 +274,15 @@ Run `python -m chronis.evaluation` from the repository root. It regenerates the
 The recording cutoff is exclusive at the following local midnight. The engine
 filters future records before extraction and fitting. Revocations always apply.
 
-Hybrid improves Recall@5 on this corpus, while dense has higher MRR and Recall@3.
-Both now make 23 of 24 correct abstention decisions. The shared historical
-check tests the top five against active evidence. This fixes the prior Q05
-miss while preserving the original raw rankings. For Q05 the dense top five
-contain m001, while the hybrid top five contain both m001 and m019. The
-benchmark uses the original transcript tokens for rank comparability.
-The live question API also indexes normalized property terms. In Q24 the
-relevant record m005 ranks 23rd for
-dense and 14th for hybrid. It falls outside both top-five candidate windows.
-Abstention measures the retrieval gate. A positive decision alone cannot establish
-a correct or complete answer.
+Both signals normalize run, runs, ran and running together, and group conditional
+cues such as “if” and “would”. This moved the mixed literal and conditional
+statement m005 from dense rank 23 and hybrid rank 14 to rank 1 in both orders
+for Q24. An explicit speaker request filters other speakers at selection time.
+A question about quitting requires an assertion of cessation. A distance change
+alone cannot support that premise. The new normalization lowers dense Recall@3
+from 0.8725 to 0.8137. The fixed suite informed development, so its results
+describe these examples and do not estimate performance on unseen transcripts.
+The shared top-five gate measures abstention separately from answer quality.
 
 ## Test
 

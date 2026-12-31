@@ -23,6 +23,10 @@ def tokens(text: str) -> list[str]:
     return re.findall(r"\w+(?:-\w+)*", text.casefold())
 
 
+_FORMS = {"runs": "run", "running": "run", "ran": "run",
+          "would": "condition", "if": "condition", "conditional": "condition"}
+
+
 def terms(words: Iterable[str]) -> Counter[str]:
     # Normalize both queries and documents. Avoid treating "like usual" as a preference.
     counts = Counter()
@@ -31,6 +35,7 @@ def terms(words: Iterable[str]) -> Counter[str]:
         if word in {"prefers", "preferred", "preference", "preferences", "likes",
                     "favourite", "favorite"} or (word == "like" and previous in {"i", "we"}):
             word = "prefer"
+        word = _FORMS.get(word, word)
         if word not in _STOP:
             counts[word] += 1
         previous = word

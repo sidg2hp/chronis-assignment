@@ -32,9 +32,15 @@ def select(query: str, hits: tuple[Ranked, ...], records: dict[str, Transcript],
     scope = Scope.parse(query)
     names = {word for r in records.values() for word in tokens(r.speaker + " " + r.subject)}
     topic = set(terms(tokens(query))) - names
+    speaker = re.search(r"\bwhat did ([\w'-]+) (?:say|report)\b", query.casefold())
+    cessation = re.search(r"\b(?:quit|stop|stopped|abandon)\b", query, re.I)
     eligible = []
     for hit in ranked[:k]:
         row = records[hit.record_id]
+        if speaker and row.speaker.casefold() != speaker[1]:
+            continue
+        if cessation and not re.search(r"\bI (?:quit|stopped|abandoned)\b", row.text, re.I):
+            continue
         if scope:
             if check_roles(query, hit, row).candidate:
                 eligible.append(row.id)

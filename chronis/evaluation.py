@@ -62,7 +62,7 @@ def report(rows: list[dict]) -> str:
         "",
         "Each pair shares a snapshot fitted only on permitted records through the local day "
         "(UTC+05:30). The dense baseline orders positive LSA cosine scores. Hybrid fuses "
-        "positive LSA and BM25 ranks with RRF (60). Both use the same normalized vocabulary.",
+        "positive LSA and BM25 ranks with RRF (60). Both normalize running verb forms and conditional cues in queries and documents.",
         "",
         "| Ranking | Recall@1 | Recall@3 | Recall@5 | MRR | Abstention accuracy |",
         "|---|---:|---:|---:|---:|---:|",
@@ -86,7 +86,7 @@ def report(rows: list[dict]) -> str:
         "This shared post-ranking test leaves both raw ranking orders intact. Recognized role "
         "questions use the attribution check. Other questions require two shared terms "
         "excluding participant names, or a shared hyphenated numeric identifier. The gate "
-        "rejects selected command cues and conditional statements outside conditional queries.",
+        "rejects selected command cues and conditional statements outside conditional queries. Questions about quitting require an explicit cessation statement.",
         "",
         "A candidate can still be irrelevant or fail to support every part of a question. "
         "These measurements do not evaluate generated answers, temporal resolution or citation validity.",
