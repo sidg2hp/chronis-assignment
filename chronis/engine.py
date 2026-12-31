@@ -4,6 +4,7 @@ import re
 import sqlite3
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from threading import Lock
 
@@ -13,6 +14,7 @@ from .consent import is_permitted
 from .indexes import Claim, Extractor, Indexes, Summary, extract_self_report
 from .retrieval import Encoder, Ranked, fuse, ordered, terms, tokens
 from .ingest import prepare_batch
+from .selection import Selection, select
 from .tombstones import Tombstones
 from .transcript import Transcript
 
@@ -39,13 +41,16 @@ class MemoryEngine:
             self._state = None
             raise MemoryUnavailable("Cannot verify consent") from None
 
-    def ingest(self, lines: Iterable[str]) -> int:
+    def ingest(self, lines: Iterable[str], *, recorded_before: datetime | None = None) -> int:
         """Replace the corpus with a validated JSONL batch, retaining withdrawals."""
+        if recorded_before is not None and recorded_before.utcoffset() is None:
+            raise ValueError("Recording cutoff requires a UTC offset")
         with self._lock:
             batch = prepare_batch(lines, tombstones=self._revoked() | self._pending)
             self._state = None
             self._pending.update(batch.restricted_ids)
-            self._records = {row.id: row for row in batch.permitted}
+            self._records = {row.id: row for row in batch.permitted
+                             if recorded_before is None or row.timestamp < recorded_before}
             self._rebuild()
             return len(self._records)
 
@@ -127,6 +132,13 @@ class MemoryEngine:
         dense = index.retrieval.dense(query)
         self._current()
         return fuse(dense, index.retrieval.bm25(query))
+
+    def evaluate_query(self, query: str) -> dict[str, Selection]:
+        """Evaluate both orders and their evidence gates on the same locked snapshot."""
+        with self._read() as index:
+            hits = self._compare(index, query)
+            return {method: select(query, hits, self._records, method)
+                    for method in ("dense", "hybrid")}
 
     def explain(self, query: str) -> tuple[EvidenceCheck, ...]:
         """Inspect attribution without using speaker/subject checks to rank."""

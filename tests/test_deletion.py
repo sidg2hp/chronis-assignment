@@ -46,6 +46,7 @@ class DeletionTests(unittest.TestCase):
                           (engine.compare, "compass"), (engine.hybrid, "compass"),
                           (engine.eligible, "What does Ravi prefer?"),
                           (engine.ask_attributed, "What does Ravi prefer?"),
+                          (engine.evaluate_query, "What does Ravi prefer?"),
                           (engine.explain, "What does Ravi prefer?"),
                           (engine.document_frequencies, "compass"),
                           (engine.summary, "user"), (engine.trace, "keep"),
