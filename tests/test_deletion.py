@@ -4,6 +4,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event, Thread
 from unittest.mock import Mock, patch
@@ -42,6 +43,9 @@ class DeletionTests(unittest.TestCase):
         self.engine = MemoryEngine(self.path, embed=self.encode, extract=self.extract)
 
     def assert_blocked(self, engine):
+        for lookup in (engine.resolve, engine.ask_temporal):
+            with self.subTest(reader=lookup.__name__), self.assertRaises(MemoryUnavailable):
+                lookup("user", "compass", valid_at=datetime(2026, 6, 1, tzinfo=timezone.utc))
         for read, arg in ((engine.search, "green"), (engine.similar, "navigation instrument"),
                           (engine.compare, "compass"), (engine.hybrid, "compass"),
                           (engine.eligible, "What does Ravi prefer?"),

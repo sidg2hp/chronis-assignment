@@ -9,12 +9,14 @@ from pathlib import Path
 from threading import Lock
 
 from .answer import Answer
-from .attribution import EvidenceCheck, answer_preference, check_roles
+from .attribution import EvidenceCheck, Scope, answer_preference, check_roles
+from .claims import extract_claims
 from .consent import is_permitted
-from .indexes import Claim, Extractor, Indexes, Summary, extract_self_report
+from .indexes import Extractor, Indexes, Summary
 from .retrieval import Encoder, Ranked, fuse, ordered, terms, tokens
 from .ingest import prepare_batch
 from .selection import Selection, select
+from .temporal import Claim, Resolution, reconstruct, resolve
 from .tombstones import Tombstones
 from .transcript import Transcript
 
@@ -25,7 +27,7 @@ class MemoryUnavailable(RuntimeError):
 
 class MemoryEngine:
     def __init__(self, db_path: str | Path, *, embed: Encoder | None = None,
-                 extract: Extractor = extract_self_report):
+                 extract: Extractor = extract_claims):
         self._ledger = Tombstones(db_path)
         self._lock = Lock()
         self._embed = embed
@@ -152,7 +154,27 @@ class MemoryEngine:
 
     def ask_attributed(self, query: str) -> Answer:
         with self._read() as index:
-            rows = [self._records[hit.record_id] for hit in self._compare(index, query)
+            # An explicit self-report can have changed or expired since its recording.
+            hits = self._compare(index, query)
+            scope = Scope.parse(query)
+            if scope and scope.preference and index.snapshot_at is not None:
+                direct = [c for subject, claims in index.claims.items()
+                          if subject.casefold() == scope.subject for c in claims
+                          if c.predicate == "preference" and c.speaker == c.subject]
+                if direct:
+                    state = resolve(direct, "preference", index.snapshot_at)
+                    answer = state.answer()
+                    retrieved = {h.record_id for h in hits if h.rrf > 0}
+                    if not retrieved.issuperset(answer.evidence_ids):
+                        return answer_preference([])
+                    if scope.topic and any(not set(tokens(scope.topic)) <= set(tokens(c.value))
+                                           for c in state.active):
+                        return answer_preference([])
+                    if answer.status == "supported":
+                        return Answer(f"{state.active[0].subject} prefers {answer.answer}.",
+                                      "supported", answer.evidence_ids, "self_report", 1.0)
+                    return answer
+            rows = [self._records[hit.record_id] for hit in hits
                     if check_roles(query, hit, self._records[hit.record_id]).candidate]
             return answer_preference(rows)
 
@@ -164,11 +186,21 @@ class MemoryEngine:
         with self._read() as index:
             return index.summary(subject)
 
-    def timeline(self, subject: str) -> tuple[Claim, ...]:
-        """List surviving claims in recording order, independent of import order."""
+    def timeline(self, subject: str, *, known_at: datetime | None = None) -> tuple[Claim, ...]:
+        """Show permitted claim history using only boundaries known at the cutoff."""
         with self._read() as index:
-            return tuple(sorted(index.claims.get(subject, ()),
-                                key=lambda c: (c.recorded_at, c.source_id)))
+            return reconstruct(index.claims.get(subject, ()), known_at)
+
+    def resolve(self, subject: str, predicate: str, *, valid_at: datetime,
+                known_at: datetime | None = None) -> Resolution:
+        """Resolve one property. Without an explicit cutoff use knowledge at valid_at."""
+        with self._read() as index:
+            return resolve(index.claims.get(subject, ()), predicate, valid_at, known_at)
+
+    def ask_temporal(self, subject: str, predicate: str, *, valid_at: datetime,
+                     known_at: datetime | None = None) -> Answer:
+        with self._read() as index:
+            return resolve(index.claims.get(subject, ()), predicate, valid_at, known_at).answer()
 
     def ask_self_report(self, question: str) -> Answer:
         """Exact lookup for simple first-person facts, without temporal inference."""
