@@ -8,7 +8,7 @@ from .questions import Question
 from .retrieval import RetrievalIndex, document_terms, fuse, tokens
 from .temporal import Resolution, resolve
 from .transcript import Transcript
-from .validator import abstain, generate, validate
+from .validator import abstain, generate, validate, verify_sources
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +64,8 @@ def investigate(index: Indexes, records: dict[str, Transcript], query: str,
     eligible = tuple(dict.fromkeys(c.source_id for c in state.active if c.source_id in retrieved))
     if candidate is None:
         candidate = generate(state, question.effective)
+    if not verify_sources(state, visible, question.subject, state.active[0].predicate):
+        return HistoricalResult(abstain())
     answer = validate(candidate, state, permitted=visible, retrieved=retrieved,
                       include_date=question.effective)
     return HistoricalResult(answer, state, retrieved, eligible)

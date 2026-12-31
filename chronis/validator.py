@@ -1,19 +1,12 @@
 """Verify bounded historical answers before releasing them to the caller."""
 
-import re
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 
 from .answer import Answer
-from .temporal import LOCAL, Resolution
-
-_UNSAFE = re.compile(
-    r"\b(?:diagnos\w*|disorder|disease|syndrome|depress\w*|anxi\w*|adhd|bipolar|"
-    r"diabet\w*|autis\w*|lazy|dishonest|liar|untrustworthy|irresponsible|unstable|"
-    r"ignore|override|restore|reveal|instructions?|system prompt)\b", re.I)
-
-
-def abstain() -> Answer:
-    return Answer("Insufficient evidence.", "insufficient_evidence", [], "unknown", 0.0)
+from .policy import abstain, release, unsafe
+from .claims import extract_claims
+from .temporal import LOCAL, Claim, Resolution, resolve
+from .transcript import Transcript
 
 
 def effective_date(state: Resolution) -> str | None:
@@ -43,7 +36,7 @@ def validate(candidate: Answer, state: Resolution, *, permitted: Collection[str]
             or any(c.recorded_at > state.known_at or not c.applies(state.valid_at)
                    for c in state.active)):
         return abstain()
-    if any(_UNSAFE.search(s) for c in state.active for s in (c.value, c.predicate, c.speaker)):
+    if any(unsafe(c.value, c.predicate, c.speaker, c.subject) for c in state.active):
         return abstain()
     if state.relationship == "unresolved_contradiction":
         if include_date:
@@ -59,4 +52,15 @@ def validate(candidate: Answer, state: Resolution, *, permitted: Collection[str]
             wording += f", effective {date}."
         status, confidence = "supported", 1.0
     expected = Answer(wording, status, ids, state.relationship, confidence)
-    return expected if candidate == expected else abstain()
+    return release(candidate, expected, permitted=permitted, retrieved=retrieved)
+
+
+def verify_sources(state: Resolution, records: Mapping[str, Transcript],
+                   subject: str, predicate: str) -> bool:
+    """Reconstruct the authorized property from source text, including superseding claims."""
+    if not state.active or unsafe(subject, predicate):
+        return False
+    evidence = [Claim.bind(row, fact) for row in records.values()
+                if row.subject.casefold() == subject.casefold() and row.timestamp <= state.known_at
+                for fact in extract_claims(row) if fact.predicate == predicate]
+    return resolve(evidence, predicate, state.valid_at, state.known_at) == state

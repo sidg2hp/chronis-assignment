@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from .answer import Answer
+from .policy import abstain, unsafe
 from .transcript import Transcript
 
 LOCAL = timezone(timedelta(hours=5, minutes=30))
@@ -99,8 +100,8 @@ class Resolution:
     def answer(self) -> Answer:
         ids = list(dict.fromkeys(c.source_id for c in self.active))
         kind = self.relationship
-        if not kind:
-            return Answer("Insufficient evidence.", "insufficient_evidence", [], "unknown", 0.0)
+        if not kind or any(unsafe(c.value, c.subject, c.speaker, c.predicate) for c in self.active):
+            return abstain()
         if kind == "unresolved_contradiction":
             accounts = " ".join(f"{c.speaker} reported {c.value}." for c in self.active)
             return Answer(accounts, "contradiction", ids, kind, 0.0)

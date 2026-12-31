@@ -1,0 +1,142 @@
+"""Adversarial mutations and cross-session joins on fictional statements."""
+
+import json
+import tempfile
+import unittest
+from dataclasses import replace
+from datetime import datetime
+from pathlib import Path
+from unittest.mock import patch
+
+from chronis.answer import Answer
+from chronis.engine import MemoryEngine, MemoryUnavailable
+from chronis.policy import abstain
+from chronis.temporal import LOCAL
+
+ROOT = Path(__file__).resolve().parents[1]
+DELIVERY = "Where were the Lantern-7 prints originally due and where were they delivered?"
+PAYMENT = "How much did Ravi actually pay for the Kestrel camera on January 22?"
+
+
+def line(key, text, day="01-02", **kwargs):
+    row = dict(id=key, speaker="user", subject="user", session_id="session-" + key,
+               timestamp=f"2026-{day}T16:00:00+05:30", text=text, off_record=False, is_deleted=False)
+    return json.dumps({**row, **kwargs})
+
+
+class GroundingTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.path = Path(temporary.name) / "ledger.sqlite"
+        self.engine = MemoryEngine(self.path)
+        self.rows = (ROOT / "data/dataset.jsonl").read_text(encoding="utf-8").splitlines()
+        self.engine.ingest(self.rows)
+
+    def test_missing_link_or_earlier_cutoff_blocks_entire_chain(self):
+        after = self.engine.ask(DELIVERY)
+        self.assertEqual(after.evidence_ids, ["m007", "m017", "m042"])
+        self.assertIn("Cedar Hall", after.answer)
+        self.assertIn("Birch Studio", after.answer)
+        self.assertEqual(self.engine.ask(DELIVERY, known_at=datetime(2026, 6, 10, tzinfo=LOCAL)), abstain())
+        self.engine.delete("m017")
+        self.assertEqual(self.engine.ask(DELIVERY), abstain())
+        self.assertEqual(self.engine.inspect_question(DELIVERY, candidate=after).answer, abstain())
+
+    def test_event_identity_is_not_a_fixed_answer(self):
+        renamed = [x.replace("Lantern-7", "Orchid-9").replace("Birch Studio", "Oak Park")
+                   .replace("Meera", "Jaya").replace('"m0', '"source-') for x in self.rows]
+        self.engine.ingest(reversed(renamed))
+        query = DELIVERY.replace("Lantern-7", "Orchid-9")
+        answer = self.engine.ask(query)
+        self.assertEqual(answer.evidence_ids, ["source-07", "source-17", "source-42"])
+        self.assertIn("Jaya delivered", answer.answer)
+        self.assertIn("Oak Park", answer.answer)
+        self.assertEqual(self.engine.ask(DELIVERY), abstain())
+        # The last event concerns a different venue. A shared project name is insufficient.
+        self.engine.ingest([x.replace("Oak Park", "Rose Hall") if "source-42" in x else x
+                            for x in renamed])
+        self.assertEqual(self.engine.ask(query), abstain())
+
+    def test_each_field_and_each_clause_is_checked_after_generation(self):
+        good = self.engine.ask(DELIVERY)
+        self.assertEqual(Answer.parse(json.loads(good.to_json())), good)
+        for bad in [replace(good, answer=good.answer.replace(before, after)) for before, after in
+                    [("Meera", "Ravi"), ("2026-06-12", "2026-06-13"), ("Birch Studio", "Cedar Hall")]] + [
+                        replace(good, answer=good.answer + " The driver was late."),
+                        replace(good, evidence_ids=good.evidence_ids[:-1]),
+                        replace(good, evidence_ids=["m007", "m017", "m001"]),
+                        replace(good, evidence_ids=["m007", "m017", "fake"]),
+                        replace(good, status="uncertain"), replace(good, confidence=0.2),
+                        replace(good, claim_type="self_report")]:
+            self.assertNotEqual(bad, good)
+            with patch("chronis.composition.render", return_value=bad):
+                self.assertEqual(self.engine.ask(DELIVERY), abstain())
+
+    def test_multiple_independent_properties_and_arbitrary_date_list(self):
+        self.engine.ingest([
+            line("route1", "My bus route is Hill Road."),
+            line("route2", "I changed my bus route to Orchard Road on February 2.", "02-05"),
+            line("venue", "My venue is Hall B.", "03-01")])
+        answer = self.engine.ask("What was my bus route on January 10, February 3 and March 10?")
+        self.assertEqual(answer.evidence_ids, ["route1", "route2"])
+        self.assertEqual(answer.answer.count("Hill Road"), 2)
+        self.assertIn("Orchard Road", answer.answer)
+        query = "What was my bus route on January 10 and what was my venue on March 10?"
+        self.assertEqual(self.engine.ask(query).evidence_ids, ["route1", "venue"])
+        self.engine.delete("venue")
+        self.assertEqual(self.engine.ask(query), abstain())
+
+    def test_ambiguity_needs_explicit_possibilities(self):
+        query = "What was my arrival time on January 2?"
+        self.engine.ingest([line("a", "My arrival time was either 08:15 or 08:45.")])
+        result = self.engine.ask(query)
+        self.assertEqual(result.status, "uncertain")
+        self.assertEqual(result.evidence_ids, ["a"])
+        self.assertIn("08:15 or 08:45", result.answer)
+        self.assertEqual(self.engine.inspect_question(
+            query, candidate=replace(result, answer="08:15")).answer, abstain())
+        self.engine.ingest([line("b", "Maybe I arrived sometime in the morning.")])
+        self.assertEqual(self.engine.ask(query), abstain())
+
+    def test_competing_accounts_cannot_be_silently_resolved(self):
+        reply = self.engine.ask(PAYMENT)
+        self.assertEqual(reply.evidence_ids, ["m006", "m015"])
+        self.assertEqual(reply.status, "contradiction")
+        for amount in ["8400", "7800"]:
+            self.assertIn(amount, reply.answer)
+        self.assertEqual(self.engine.inspect_question(PAYMENT, candidate=replace(
+            reply, status="supported", answer="8400 rupees", evidence_ids=["m006"])).answer, abstain())
+        self.assertEqual(self.engine.ask(PAYMENT.replace("Ravi", "Meera")), abstain())
+
+    def test_attribution_and_self_report_do_not_bypass_label_checks(self):
+        for word in ("dishonest", "ADHD", "lazy", "irresponsible", "narcissistic", "anxi\u200bous"):
+            self.engine.ingest([line("self", "My description is " + word + "."),
+                                line("spoken", "Uma prefers " + word + ".", speaker="Kai", subject="Uma"),
+                                line("direct", "I prefer " + word + ".", speaker="Lee", subject="Lee")])
+            for answer in (self.engine.ask_self_report("What is my description?"),
+                           self.engine.ask_attributed("What did Kai say about Uma?"),
+                           self.engine.ask_attributed("What does Lee prefer?"),
+                           self.engine.ask("What did Kai say about Uma?")):
+                self.assertEqual(answer, abstain())
+
+    def test_conditional_statement_cannot_establish_a_habit(self):
+        question = "Under what condition would Aisha join my runs?"
+        reply = self.engine.ask(question)
+        self.assertEqual(reply.evidence_ids, ["m005"])
+        self.assertIn("not running", reply.answer)
+        self.assertIn("if they lived near the lake", reply.answer)
+        self.assertEqual(self.engine.ask("Why did I quit running in April?"), abstain())
+        self.engine.delete("m005")
+        self.assertEqual(self.engine.ask(question), abstain())
+
+    def test_concurrent_revocation_cannot_publish_an_event_answer(self):
+        good = self.engine.ask(DELIVERY)
+        def revoke(events):
+            MemoryEngine(self.path).delete("m042")
+            return good
+        with patch("chronis.composition.render", side_effect=revoke):
+            with self.assertRaises(MemoryUnavailable):
+                self.engine.ask(DELIVERY)
+        self.engine.rebuild()
+        self.assertEqual(self.engine.ask(DELIVERY), abstain())

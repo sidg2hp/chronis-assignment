@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from .answer import Answer
 from .retrieval import Ranked, tokens
+from .policy import unsafe
 from .transcript import Transcript
 
 
@@ -46,7 +47,9 @@ def preference_value(row: Transcript) -> str | None:
     source = re.escape(row.speaker)
     match = re.match(rf"^(?:{prefix}|{source} said (?:that )?{owner} (?:prefers|likes)) "
                      r"([\w -]+)(?:[.!]|$)", row.text.strip(), re.I)
-    if match:
+    if match and not unsafe(row.subject, row.speaker, match[1]) and not re.search(
+            r"\b(?:because|since|until|through|but|if|or|and|during|on|from|maybe|not|never)\b",
+            match[1], re.I):
         return match[1].strip()
     return None
 

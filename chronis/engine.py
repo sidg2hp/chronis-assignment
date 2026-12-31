@@ -12,6 +12,9 @@ from .answer import Answer
 from .attribution import EvidenceCheck, Scope, answer_preference, check_roles
 from .claims import extract_claims
 from .consent import is_permitted
+from .composition import compare_dates, compose
+from .policy import abstain, release, unsafe
+from .validator import verify_sources
 from .historical import HistoricalResult, investigate, lookup
 from .indexes import Extractor, Indexes, Summary
 from .questions import Question, interpret
@@ -169,29 +172,48 @@ class MemoryEngine:
 
     def ask_attributed(self, query: str) -> Answer:
         with self._read() as index:
-            # An explicit self-report can have changed or expired since its recording.
-            hits = self._compare(index, query)
-            scope = Scope.parse(query)
-            if scope and scope.preference and index.snapshot_at is not None:
-                direct = [c for subject, claims in index.claims.items()
-                          if subject.casefold() == scope.subject for c in claims
-                          if c.predicate == "preference" and c.speaker == c.subject]
-                if direct:
-                    state = resolve(direct, "preference", index.snapshot_at)
-                    answer = state.answer()
-                    retrieved = {h.record_id for h in hits if h.rrf > 0}
-                    if not retrieved.issuperset(answer.evidence_ids):
-                        return answer_preference([])
-                    if scope.topic and any(not set(tokens(scope.topic)) <= set(tokens(c.value))
-                                           for c in state.active):
-                        return answer_preference([])
-                    if answer.status == "supported":
-                        return Answer(f"{state.active[0].subject} prefers {answer.answer}.",
-                                      "supported", answer.evidence_ids, "self_report", 1.0)
-                    return answer
-            rows = [self._records[hit.record_id] for hit in hits
-                    if check_roles(query, hit, self._records[hit.record_id]).candidate]
-            return answer_preference(rows)
+            return self._attributed(index, self._records, query, self._compare(index, query))
+
+    @staticmethod
+    def _attributed(index: Indexes, records: dict[str, Transcript], query: str,
+                    hits: tuple[Ranked, ...]) -> Answer:
+        # An explicit self-report can have changed or expired since its recording.
+        scope = Scope.parse(query)
+        if scope and scope.preference and index.snapshot_at is not None:
+            direct = [c for subject, claims in index.claims.items()
+                      if subject.casefold() == scope.subject for c in claims
+                      if c.predicate == "preference" and c.speaker == c.subject]
+            if direct:
+                state = resolve(direct, "preference", index.snapshot_at)
+                answer = state.answer()
+                retrieved = {h.record_id for h in hits if h.rrf > 0}
+                if not retrieved.issuperset(answer.evidence_ids):
+                    return abstain()
+                if scope.topic and any(not set(tokens(scope.topic)) <= set(tokens(c.value))
+                                       for c in state.active):
+                    return abstain()
+                if not verify_sources(state, records, scope.subject, "preference"):
+                    return abstain()
+                if answer.status == "supported":
+                    c = state.active[0]
+                    reply = Answer(f"{c.subject} prefers {answer.answer}.",
+                                   "supported", answer.evidence_ids, "self_report", 1.0)
+                    expected = Answer(f"{c.subject} prefers {c.value}.", "supported",
+                                      [r.source_id for r in state.active], "self_report", 1.0)
+                else:
+                    reply, expected = answer, state.answer()
+                return release(reply, expected, permitted=records, retrieved=retrieved)
+        rows = [records[hit.record_id] for hit in hits
+                if check_roles(query, hit, records[hit.record_id]).candidate]
+        candidate = answer_preference(rows)
+        if not candidate.evidence_ids:
+            return abstain()
+        selected = [r for r in rows if r.id in candidate.evidence_ids]
+        if len(selected) != 1 or unsafe(selected[0].speaker, selected[0].subject):
+            return abstain()
+        expected = answer_preference(selected)
+        return release(candidate, expected, permitted=records,
+                       retrieved={h.record_id for h in hits if h.rrf > 0})
 
     def hybrid(self, query: str) -> tuple[str, ...]:
         """Rank the union of positive dense and lexical hits by reciprocal rank."""
@@ -229,11 +251,33 @@ class MemoryEngine:
             if year is None:
                 year = self._calendar_year()
             request = interpret(question, year=year, valid_at=valid_at, known_at=known_at)
-            return investigate(index, self._records, question, request, candidate)
+            if request is not None:
+                result = investigate(index, self._records, question, request, candidate)
+                if result.state is not None or request.predicate not in {
+                        "arrival time", "departure time", "meeting time"}:
+                    return result
+            cutoff = known_at or index.snapshot_at
+            if cutoff is None or valid_at is not None:
+                return HistoricalResult(abstain())
+            if Scope.parse(question):
+                records = {key: row for key, row in self._records.items() if row.timestamp <= cutoff}
+                if len(records) != len(self._records):
+                    index = Indexes.build(records.values(), self._extract, self._embed)
+                hits = self._compare(index, question)
+                retrieved = tuple(h.record_id for h in hits if h.rrf > 0)
+                expected = self._attributed(index, records, question, hits)
+                answer = release(candidate if candidate is not None else expected, expected,
+                                 permitted=records, retrieved=retrieved)
+                return HistoricalResult(answer, retrieved_ids=retrieved,
+                                        eligible_ids=tuple(expected.evidence_ids))
+            comparison = compare_dates(index, self._records, question, year, known_at, candidate)
+            if comparison is not None:
+                return comparison
+            return compose(index, self._records, question, year, cutoff, candidate)
 
     def ask(self, question: str, *, valid_at: datetime | None = None,
             known_at: datetime | None = None, year: int | None = None) -> Answer:
-        """Answer a historical question using an explicit or text-supplied date."""
+        """Return the validated answer for a property, report or supported sequence."""
         return self.inspect_question(question, valid_at=valid_at, known_at=known_at, year=year).answer
 
     def ask_self_report(self, question: str) -> Answer:
@@ -253,7 +297,13 @@ class MemoryEngine:
                          and self._records[c.source_id].speaker == "user"]
                 if len({c.value for c in facts}) == 1:
                     sources = list(dict.fromkeys(c.source_id for c in facts))
-                    return Answer(facts[0].value, "supported", sources, "self_report", 1.0)
+                    reply = Answer(facts[0].value, "supported", sources, "self_report", 1.0)
+                    state = resolve(index.claims["user"], predicate, index.snapshot_at)
+                    if not verify_sources(state, self._records, "user", predicate):
+                        return abstain()
+                    expected = Answer(state.active[0].value, "supported",
+                                      [c.source_id for c in state.active], "self_report", 1.0)
+                    return release(reply, expected, permitted=self._records, retrieved=eligible)
             return Answer("Insufficient evidence.", "insufficient_evidence", [], "unknown", 0.0)
 
     def trace(self, record_id: str) -> dict[str, bool]:
