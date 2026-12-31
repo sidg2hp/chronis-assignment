@@ -4,9 +4,11 @@ Chronis is a Python project for answering questions about changing preferences a
 
 ## Try it
 
-Run from the repository root with Python 3.11 or newer. The checker uses only the standard library.
+Run from the repository root with Python 3.11 or newer. Install NumPy for
+retrieval and pytest for the test suite. The file checker alone uses only the standard library.
 
 ```sh
+python -m pip install -r requirements.txt
 python -m chronis examples/consent.jsonl
 ```
 
@@ -17,6 +19,32 @@ Expected output
 ```
 
 The example has three fictional records. Ravi describes Meera's hobby in the first. The second is off the record and the third is deleted. The checker prints only the permitted count.
+
+## Compare retrieval signals
+
+Run `python -m chronis.compare_retrieval` to reproduce the [two full rankings](reports/retrieval_signals.md)
+on the fictional corpus. Both methods see the same 44 permitted rows. The ranking
+text includes each missing speaker and subject name once, without using roles to
+boost or discard candidates. Tokenization keeps hyphenated identifiers, folds case
+and removes a fixed set of common words.
+
+- `engine.similar(query)` ranks by cosine alone. The default dense representation
+  is corpus-fitted latent semantic analysis (LSA). It normalizes log-TF and
+  smoothed IDF vectors, then projects documents and queries into the same top
+  16 right singular directions, or fewer for smaller matrices. No neural model
+  download or external API is needed. Unseen terms have no projection.
+- `engine.hybrid(query)` adds BM25 with k1 = 1.2, b = 0.75 and positive IDF
+  log(1 + (N - df + 0.5) / (df + 0.5)). Each signal contributes 1 / (60 + rank)
+  for positive scores. No rank cutoff is applied before fusion. Signal scores
+  are rounded to 12 decimal places for sorting. Ties use ascending record ID.
+- `engine.compare(query)` includes every row for inspection. `engine.explain(query)`
+  adds a narrow post-ranking diagnostic for questions about reported speech
+  and personal preferences. It does not certify that a claim is true.
+
+Both indexes and the fitted projection are rebuilt after deletion. The trace
+shows why raw retrieval can be misleading. The token `prefer` is absent, so
+the second query scores only the name Ravi. His statements about Meera do not
+establish his own preference. These probes are separate from the frozen benchmark.
 
 ## Trace a deletion
 
@@ -135,13 +163,13 @@ frozen inputs and labels independently of model performance.
 
 ## Test
 
-Install the test runner once with `python -m pip install -r requirements.txt`, then run the suite.
+After installing the dependencies, run the suite.
 
 ```sh
 python -m pytest -q
 ```
 
-The current tests also run with the standard library.
+Alternatively, use the standard library test runner with NumPy installed.
 
 ```sh
 python -m unittest discover -s tests -v
@@ -149,11 +177,10 @@ python -m unittest discover -s tests -v
 
 ## Scope
 
-The deletion demonstration uses token postings, deterministic hashed token
-vectors and a narrow extractor for first-person statements such as "My notebook
-is green." Summaries group these statements with their source IDs. Semantic
-embeddings, hybrid ranking, temporal reasoning and grounded answering remain
-separate work. Use the live engine for retrieval. The low-level batch helpers
+The deletion demonstration uses token postings, LSA vectors and a narrow extractor
+for first-person statements such as "My notebook is green." Summaries group these
+statements with their source IDs. Full temporal reasoning and general grounded
+answering remain separate work. Use the live engine for retrieval. The low-level batch helpers
 depend on the caller supplying current tombstones.
 
 Use fictional examples only. Never commit recordings, personal transcripts or local databases.
