@@ -1,6 +1,7 @@
 """Retrieve permitted, known evidence and validate historical answers."""
 
 from dataclasses import dataclass
+from hashlib import sha256
 
 from .answer import Answer
 from .indexes import Indexes
@@ -17,6 +18,7 @@ class HistoricalResult:
     state: Resolution | None = None
     retrieved_ids: tuple[str, ...] = ()
     eligible_ids: tuple[str, ...] = ()
+    cache_hit: bool | None = None
 
 
 def lookup(index: Indexes, question: Question) -> Resolution | None:
@@ -39,7 +41,8 @@ def lookup(index: Indexes, question: Question) -> Resolution | None:
 
 
 def investigate(index: Indexes, records: dict[str, Transcript], query: str,
-                question: Question | None, candidate: Answer | None = None) -> HistoricalResult:
+                question: Question | None, candidate: Answer | None = None, *,
+                current: bool = False) -> HistoricalResult:
     if question is None:
         return HistoricalResult(abstain())
     state = lookup(index, question)
@@ -49,6 +52,31 @@ def investigate(index: Indexes, records: dict[str, Transcript], query: str,
     # Refit both signals on the cutoff snapshot. Predicate terms let a paraphrase
     # match the same historical property even when no literal name appears.
     visible = {key: row for key, row in records.items() if row.timestamp <= question.known_at}
+    search = query + " " + state.active[0].predicate
+    hit = None
+    if current and question.valid_at == question.known_at == index.snapshot_at:
+        # Cache only IDs. Never retain raw questions or skip live answer validation.
+        key = sha256(search.encode("utf-8")).digest()
+        cached = index.current_ranking
+        hit = cached is not None and cached[0] == key
+        if hit:
+            retrieved = cached[1]
+        else:
+            retrieved = _rank(index, visible, search)
+            index.current_ranking = (key, retrieved)
+    else:
+        retrieved = _rank(index, visible, search)
+    eligible = tuple(dict.fromkeys(c.source_id for c in state.active if c.source_id in retrieved))
+    if candidate is None:
+        candidate = generate(state, question.effective)
+    if not verify_sources(state, visible, question.subject, state.active[0].predicate):
+        return HistoricalResult(abstain())
+    answer = validate(candidate, state, permitted=visible, retrieved=retrieved,
+                      include_date=question.effective)
+    return HistoricalResult(answer, state, retrieved, eligible, hit)
+
+
+def _rank(index: Indexes, visible: dict[str, Transcript], search: str) -> tuple[str, ...]:
     terms, texts = {}, {}
     for key, row in visible.items():
         terms[key] = document_terms(tokens(row.text), row.speaker, row.subject)
@@ -58,14 +86,5 @@ def investigate(index: Indexes, records: dict[str, Transcript], query: str,
             if claim.source_id in terms:
                 terms[claim.source_id].update(tokens(claim.predicate))
     view = RetrievalIndex(terms, texts, index.retrieval.embed)
-    search = query + " " + state.active[0].predicate
     ranked = fuse(view.dense(search), view.bm25(search))
-    retrieved = tuple(h.record_id for h in ranked if h.rrf > 0)
-    eligible = tuple(dict.fromkeys(c.source_id for c in state.active if c.source_id in retrieved))
-    if candidate is None:
-        candidate = generate(state, question.effective)
-    if not verify_sources(state, visible, question.subject, state.active[0].predicate):
-        return HistoricalResult(abstain())
-    answer = validate(candidate, state, permitted=visible, retrieved=retrieved,
-                      include_date=question.effective)
-    return HistoricalResult(answer, state, retrieved, eligible)
+    return tuple(h.record_id for h in ranked if h.rrf > 0)

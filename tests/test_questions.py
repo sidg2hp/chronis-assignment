@@ -185,3 +185,37 @@ class QuestionTests(unittest.TestCase):
         for question in ("What's my current ticket?", "Remind me of my ticket",
                          "Tell me my ticket", "Which ticket do I own?"):
             self.assertEqual(self.engine.ask(question).evidence_ids, ["b"])
+
+    def test_cached_current_ranking_revalidates_evidence_and_skips_historical_reads(self):
+        question = "What is my breakfast drink?"
+        self.assertIs(self.engine.inspect_question(question).cache_hit, False)
+        with patch("chronis.historical._rank", side_effect=AssertionError):
+            warm = self.engine.inspect_question(question)
+            self.assertIs(warm.cache_hit, True)
+            forged = replace(warm.answer, answer="unsupported")
+            rejected = self.engine.inspect_question(question, candidate=forged)
+            self.assertIs(rejected.cache_hit, True)
+            self.assertEqual(rejected.answer.status, "insufficient_evidence")
+        self.assertIsNone(self.engine.inspect_question(THEN).cache_hit)
+        self.assertIs(self.engine.inspect_question(question).cache_hit, True)
+        self.engine.ingest(self.rows)
+        self.assertIs(self.engine.inspect_question(question).cache_hit, False)
+
+    def test_withdrawal_during_a_cache_hit_stops_release(self):
+        question = "What is my breakfast drink?"
+        good = self.engine.ask(question)
+        self.assertIn("m026", good.evidence_ids)
+        other = MemoryEngine(self.path)
+
+        def revoke(state, effective):
+            other.delete("m026")
+            return good
+
+        with patch("chronis.historical._rank", side_effect=AssertionError), \
+                patch("chronis.historical.generate", side_effect=revoke):
+            with self.assertRaises(MemoryUnavailable):
+                self.engine.ask(question)
+        self.engine.rebuild()
+        fresh = self.engine.inspect_question(question)
+        self.assertIs(fresh.cache_hit, False)
+        self.assertNotIn("m026", fresh.retrieved_ids)

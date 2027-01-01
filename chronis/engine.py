@@ -261,10 +261,11 @@ class MemoryEngine:
             if year is None:
                 year = self._calendar_year()
             request = interpret(question, year=year, valid_at=valid_at, known_at=known_at)
+            current = request is None and valid_at is None and known_at is None
             if request is None and valid_at is None:
                 request = current_question(question, known_at or index.snapshot_at)
             if request is not None:
-                result = investigate(index, self._records, question, request, candidate)
+                result = investigate(index, self._records, question, request, candidate, current=current)
                 if result.state is not None or request.predicate not in {
                         "arrival time", "departure time", "meeting time"}:
                     return result

@@ -36,6 +36,8 @@ class Indexes:
     claims: dict[str, list[Claim]] = field(default_factory=dict)
     snapshot_at: datetime | None = None
     summaries: dict[str, Summary] = field(default_factory=dict)
+    # One current-property ranking per snapshot. Disposed on every rebuild.
+    current_ranking: tuple[bytes, tuple[str, ...]] | None = field(default=None, repr=False)
 
     @classmethod
     def build(cls, records: Iterable[Transcript], extract: Extractor, embed: Encoder | None) -> "Indexes":
