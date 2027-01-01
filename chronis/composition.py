@@ -8,7 +8,8 @@ from .event_query import plan
 from .events import Event, extract_event
 from .historical import HistoricalResult, investigate
 from .indexes import Indexes
-from .language import DATE, DATES
+from .language import DATE, DATES, calendar_date
+from .temporal import LOCAL
 from .questions import interpret
 from .policy import abstain, release, unsafe
 from .retrieval import RetrievalIndex, document_terms, fuse, tokens
@@ -31,6 +32,31 @@ def canonical(events: tuple[Event, ...]) -> Answer:
 def render(events: tuple[Event, ...]) -> Answer:
     """Generation seam for a proposed answer. Validation replays the evidence."""
     return canonical(events)
+
+
+def source_matches(event: Event, source: Transcript) -> bool:
+    """Check provenance and date anchors independently of the event parser."""
+    recorded = source.timestamp.astimezone(LOCAL).date()
+    if (event.source_id, event.subject, event.speaker, event.recorded) != (
+            source.id, source.subject, source.speaker, recorded):
+        return False
+    try:
+        stated = {calendar_date(m[0], recorded.year).date() for m in DATES.finditer(source.text)}
+        used = {calendar_date(m[0], recorded.year).date() for m in DATES.finditer(event.sentence)}
+    except (ValueError, OverflowError):
+        return False
+    if event.day not in stated | {recorded} or not used <= stated | {recorded}:
+        return False
+    # The recording date alone cannot establish a purchase, plan or duty date.
+    if event.kind in {"payment", "plan", "relocation", "shift", "delivery"} and event.day not in stated:
+        return False
+    if event.kind in {"payment", "order", "preference", "conditional", "delivery", "plan",
+                      "relocation", "sarcasm", "shift", "label"}:
+        if not re.search(rf"(?<!\w){re.escape(source.speaker)}(?!\w)", event.sentence):
+            return False
+        if source.subject != source.speaker and source.subject not in event.sentence:
+            return False
+    return True
 
 
 def compose(index: Indexes, records: dict[str, Transcript], query: str,
@@ -60,7 +86,8 @@ def compose(index: Indexes, records: dict[str, Transcript], query: str,
         if not source or event.source_id not in retrieved:
             return HistoricalResult(abstain())
         check = extract_event(source)
-        if (check != event or unsafe(event.speaker, event.subject, event.topic, event.value)
+        if (check != event or not source_matches(event, source)
+                or unsafe(event.speaker, event.subject, event.topic, event.value)
                 or not re.fullmatch(r"[\w'-]+(?: [\w'-]+)*", event.speaker)):
             return HistoricalResult(abstain())
         verified.append(check)
@@ -69,6 +96,8 @@ def compose(index: Indexes, records: dict[str, Transcript], query: str,
     if tuple(verified) != plan(query, events, year):
         return HistoricalResult(abstain())
     expected = canonical(tuple(verified))
+    if expected.answer != " ".join(e.sentence for e in verified):
+        return HistoricalResult(abstain())
     answer = release(candidate, expected, permitted=visible, retrieved=retrieved)
     return HistoricalResult(answer, retrieved_ids=retrieved,
                             eligible_ids=tuple(expected.evidence_ids))

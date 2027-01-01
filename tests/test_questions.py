@@ -160,3 +160,28 @@ class QuestionTests(unittest.TestCase):
                 self.engine.ask(LATER)
         self.engine.rebuild()
         self.assertEqual(self.engine.ask(LATER).evidence_ids, ["m001", "m019"])
+
+    def test_snapshot_clock_is_not_silently_rounded_to_midnight(self):
+        prefix = "What was my breakfast drink on March 25 as known April 10 at "
+        for clock, ids in (("8:46 am", ["m001", "m019"]), ("08:47", ["m026"]),
+                           ("12:00 am", ["m001", "m019"]), ("12:00 pm", ["m026"]),
+                           ("24:00", []), ("8", []), ("13 pm", []), ("09:99", [])):
+            with self.subTest(clock=clock):
+                result = self.engine.inspect_question(prefix + clock + "?")
+                self.assertEqual(result.answer.evidence_ids, ids)
+                if "m001" in ids:
+                    self.assertNotIn("m026", result.retrieved_ids)
+        self.assertEqual(self.engine.ask(prefix + "08:46?", known_at=datetime(
+            2026, 4, 10, 8, 47, tzinfo=LOCAL)).evidence_ids, [])
+        self.assertEqual(self.engine.ask(THEN, known_at=datetime(
+            2026, 4, 11, tzinfo=LOCAL)).evidence_ids, [])
+
+    def test_valid_clock_selects_the_fact_that_was_current_at_that_minute(self):
+        self.engine.ingest([line("a", "My ticket is bronze."),
+                            line("b", "My ticket is now silver.", "2026-02-02")])
+        for clock, key in (("11:59", "a"), ("12:00", "b")):
+            result = self.engine.ask(f"What was my ticket on February 2 at {clock}?")
+            self.assertEqual(result.evidence_ids, [key])
+        for question in ("What's my current ticket?", "Remind me of my ticket",
+                         "Tell me my ticket", "Which ticket do I own?"):
+            self.assertEqual(self.engine.ask(question).evidence_ids, ["b"])

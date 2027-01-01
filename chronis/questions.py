@@ -7,6 +7,7 @@ from datetime import datetime
 from .language import DATES, calendar_date, property_name
 from .temporal import LOCAL, require_offset
 
+_CLOCK = re.compile(r"\s+at (\d{1,2})(?::(\d{2}))?(?:\s*(am|pm))?\b")
 _KNOWLEDGE = re.compile(
     r"(?:\b(?:known|recorded|reported|available|learned|knew|know|knowledge|information|reports)"
     r"(?: (?:as of|up to|through|by|on|at))?|\bas (?:of|known))\s*$")
@@ -30,6 +31,8 @@ def _target(text: str) -> tuple[str, str] | None:
     # A possessive name is a requested subject, never a reporting speaker.
     named = re.findall(r"\b([\w-]+)'s\b", text)
     personal = re.search(r"\b(i|my|me)\b", text)
+    if re.search(r"\b(?:did|does|do) (?!i\b)[\w-]+ (?:drink|prefer|run|have)\b", text):
+        return None
     if len(named) > 1 or (named and personal) or not (named or personal):
         return None
     subject = named[0] if named else "user"
@@ -73,6 +76,7 @@ def interpret(question: str, *, year: int | None, valid_at: datetime | None = No
     elif valid_at or known_at:
         year = (valid_at or known_at).astimezone(LOCAL).year
     parsed = {}
+    timed = set()
     for match in matches:
         key = "known" if _KNOWLEDGE.search(text[:match.start()]) else "valid"
         if len(matches) == 1 and text[:match.start()].rstrip().endswith("as of") and not re.search(
@@ -81,20 +85,36 @@ def interpret(question: str, *, year: int | None, valid_at: datetime | None = No
         if key in parsed:
             return None
         try:
-            parsed[key] = calendar_date(match[0], year, at_end=True)
+            instant = calendar_date(match[0], year, at_end=True)
+            if clock := _CLOCK.match(text, match.end()):
+                hour, minutes, period = clock.groups()
+                if period:
+                    if not 1 <= int(hour) <= 12:
+                        return None
+                    hour = int(hour) % 12 + (12 if period == "pm" else 0)
+                elif minutes is None:
+                    return None
+                instant = instant.replace(hour=int(hour), minute=int(minutes or 0), second=0, microsecond=0)
+                timed.add(key)
+            parsed[key] = instant
         except (ValueError, OverflowError):
             return None
     for key, stamp in (("known", known_at), ("valid", valid_at)):
+        if stamp is not None and key in timed and stamp != parsed[key]:
+            return None
         if stamp is not None and key in parsed and stamp.astimezone(LOCAL).date() != parsed[key].date():
             return None
     valid = valid_at or parsed.get("valid")
     known = known_at or parsed.get("known")
     if valid is None and known is not None and "that day" in text:
         valid = known
-    if valid is None:
+    if valid is None or ("as known then" in text and known is not None and known != valid):
         return None
     # Remove date phrases before resolving arbitrary possessive properties.
     content = DATES.sub("@", text)
+    content = re.sub("@" + _CLOCK.pattern, "@", content)
+    if re.search(r"\d:|\b(?:am|pm|midnight|noon|utc|gmt|ist|at \d+)\b", content):
+        return None
     content = re.sub(r"\b(?:as known|known|available|recorded|reported) (?:(?:on|by|as of) )?@", "", content)
     content = re.sub(r"\b(?:on|for|by|as of|through) @", "", content)
     if re.search(r"\b(?:and|or)\b(?! when did the (?:switch|change) take effect)|"

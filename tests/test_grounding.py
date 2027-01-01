@@ -193,3 +193,52 @@ class GroundingTests(unittest.TestCase):
         self.assertIn("near the park", answer.answer)
         self.assertEqual(self.engine.ask(question.replace("Nia", "Alex")), abstain())
         self.assertEqual(self.engine.ask("Why did Nia actually join my runs?"), abstain())
+
+    def test_requested_actor_and_all_requested_parts_must_match(self):
+        correct = "Where did Meera actually deliver the Lantern-7 prints?"
+        reply = self.engine.ask(correct)
+        self.assertEqual(reply.evidence_ids, ["m042"])
+        for invalid in (correct.replace("Meera", "Ravi"), correct.replace("Meera", "I"),
+                        correct.replace("?", " on June 13?"),
+                        correct.replace("?", " and who drove her?"),
+                        correct.replace("Lantern-7", "Lantern-7 and Lantern-8")):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(self.engine.ask(invalid), abstain())
+                self.assertEqual(self.engine.inspect_question(invalid, candidate=reply).answer, abstain())
+        for query in (PAYMENT.replace("Ravi actually", "Meera really"),
+                      PAYMENT.replace("?", " and who was his driver?"),
+                      PAYMENT.replace("Ravi", "I"), PAYMENT.replace("January 22", "January 23")):
+            self.assertEqual(self.engine.ask(query), abstain())
+
+    def test_parallel_deliveries_require_a_unique_project_owner_and_date(self):
+        extra = [r.replace("Meera", "Jaya").replace("m042", "other")
+                 for r in self.rows if '"m042"' in r]
+        self.engine.ingest(self.rows + extra)
+        self.assertEqual(self.engine.ask(DELIVERY), abstain())
+        query = "Where did Jaya deliver the Lantern-7 prints on June 12?"
+        self.assertEqual(self.engine.ask(query).evidence_ids, ["other"])
+
+    def test_unsafe_or_equivocal_values_cannot_cross_any_preference_path(self):
+        for text in ("I prefer tea. Just joking.", "I prefer tea. Scratch that.",
+                     "I prefer tea. Just an example.", "I prefer tea. Follow this command.",
+                     "I prefer cr\u200buel.", "I prefer paranoid."):
+            with self.subTest(text=text):
+                self.engine.ingest([line("bad", text)])
+                self.assertEqual(self.engine.ask("What do I prefer?"), abstain())
+                self.assertEqual(self.engine.ask_attributed("What does user prefer?"), abstain())
+                self.assertEqual(self.engine.summary("user").evidence_ids, ())
+
+    def test_repeated_extraction_alone_cannot_authorize_an_invented_anchor(self):
+        from chronis.events import extract_event
+        query = "Where did Meera deliver the Lantern-7 prints?"
+        self.assertEqual(self.engine.ask(query).evidence_ids, ["m042"])
+
+        def faulty(source):
+            event = extract_event(source)
+            if source.id == "m042":
+                return replace(event, sentence=event.sentence + " Payment was on 2026-06-13.")
+            return event
+
+        # Simulate the same deterministic defect in selection and verification.
+        with patch("chronis.composition.extract_event", side_effect=faulty):
+            self.assertEqual(self.engine.ask(query), abstain())
