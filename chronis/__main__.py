@@ -2,10 +2,12 @@
 
 import argparse
 import json
+import sqlite3
 import sys
 from pathlib import Path
 
 from .ingest import load_permitted
+from .tombstones import Tombstones
 
 ACTIONS = {"ingest", "ask", "delete"}
 
@@ -48,6 +50,7 @@ def main(argv=None) -> int:
     parser.add_argument("--delete", metavar="ID", help="One-shot FILE mode, revoke before import")
     args = parser.parse_intermixed_args(argv)
     named = args.items[0] in ACTIONS
+    actions = []
     if named:
         if args.ask is not None or args.delete is not None:
             parser.error("Do not mix ordered actions with --ask or --delete")
@@ -67,19 +70,42 @@ def main(argv=None) -> int:
             with Path(args.items[0]).open(encoding="utf-8") as source:
                 size = len(load_permitted(source, tombstones=frozenset()))
         else:
-            from .engine import MemoryEngine, MemoryUnavailable
+            # Before the first ingest there is no live snapshot to rebuild.
+            # Commit withdrawals even if the input file or NumPy is unavailable.
+            if args.delete is not None or (actions and actions[0][0] == "delete"):
+                try:
+                    ledger = Tombstones(args.ledger)
+                    if args.delete is not None:
+                        ledger.revoke([args.delete])
+                    while actions and actions[0][0] == "delete":
+                        _, key = actions.pop(0)
+                        ledger.revoke([key])
+                        print(json.dumps({"revoked": True}))
+                    if named and not actions:
+                        return 0
+                except (OSError, UnicodeError, sqlite3.Error):
+                    print("Cannot verify memory. Check the consent ledger.", file=sys.stderr)
+                    return 3
+            try:
+                from numpy.linalg import LinAlgError
+            except ImportError:
+                print("NumPy unavailable. Run python -m pip install -r requirements.txt",
+                      file=sys.stderr)
+                return 4
+            from .engine import MemoryEngine, MemoryUnavailable, RetrievalUnavailable
             try:
                 engine = MemoryEngine(args.ledger)
                 if named:
                     _run(engine, actions, args.trace)
                     return 0
                 with Path(args.items[0]).open(encoding="utf-8") as source:
-                    if args.delete is not None:
-                        engine.delete(args.delete)
                     size = engine.ingest(source)
                 if args.ask is not None:
                     print(engine.ask(args.ask).to_json())
                     return 0
+            except (RetrievalUnavailable, LinAlgError):
+                print("Dense retrieval failed. Check NumPy and retry.", file=sys.stderr)
+                return 4
             except MemoryUnavailable:
                 print("Cannot verify memory. Check the consent ledger.", file=sys.stderr)
                 return 3

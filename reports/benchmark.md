@@ -22,8 +22,8 @@ A correct decision to proceed can still rely on an irrelevant candidate. This di
 
 | Ranking | Correct abstentions | Correct non-abstentions | Mean recall after filtering | Incomplete evidence |
 |---|---:|---:|---:|---|
-| dense | 7/7 | 17/17 | 0.8824 | Q11, Q13 |
-| hybrid | 7/7 | 17/17 | 0.8824 | Q11, Q13 |
+| dense | 7/7 | 17/17 | 1.0000 | None |
+| hybrid | 7/7 | 17/17 | 1.0000 | None |
 
 ## Per-question comparison
 
@@ -58,4 +58,4 @@ Ranks follow the evidence IDs in the order shown. A plus requires all listed IDs
 
 ## Interpretation
 
-Rankings share permitted inputs, recording cutoffs and token normalization. The [gate](../chronis/selection.py) checks temporal availability, roles or topic overlap as applicable. These are development cases. The scores describe retrieval on this suite and do not establish answer correctness or performance on new data.
+Rankings share permitted inputs, recording cutoffs and token normalization. The [gate](../chronis/selection.py) checks temporal availability or roles for direct lookups. For event queries it applies the shared event rules only to each method’s top five. This tests a rule-assisted filter on development cases. The scores describe retrieval on this suite and do not establish answer correctness or performance on new data.

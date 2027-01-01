@@ -67,6 +67,10 @@ class LatentSpace:
         matrix = np.zeros((len(counts), len(self.columns)))
         for i, row in enumerate(counts):
             matrix[i] = self._tfidf(row)
+        if not matrix.size:
+            self.basis = np.empty((len(self.columns), 0))
+            self.documents = np.empty((len(counts), 0))
+            return
         _, singular, vt = np.linalg.svd(matrix, full_matrices=False)
         rank = min(DIMENSIONS, int(np.count_nonzero(singular > 1e-12)))
         self.basis = vt[:rank].T.copy()

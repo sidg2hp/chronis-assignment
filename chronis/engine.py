@@ -8,6 +8,8 @@ from datetime import datetime
 from pathlib import Path
 from threading import Lock
 
+from numpy.linalg import LinAlgError
+
 from .answer import Answer
 from .confidence import SUPPORTED
 from .attribution import EvidenceCheck, Scope, answer_preference, check_roles, preference_value
@@ -29,6 +31,10 @@ from .transcript import Transcript
 
 class MemoryUnavailable(RuntimeError):
     """No verified snapshot is available. Retry rebuild before serving reads."""
+
+
+class RetrievalUnavailable(MemoryUnavailable):
+    """A failed dense fit prevents publication even with a valid ledger."""
 
 
 class MemoryEngine:
@@ -97,6 +103,7 @@ class MemoryEngine:
     def _rebuild(self) -> None:
         # Never fall back to the previous snapshot, even if a callback fails.
         self._state = None
+        failed_fit = False
         try:
             self._ledger.revoke(self._pending)
             self._pending.clear()
@@ -106,10 +113,15 @@ class MemoryEngine:
             candidate = Indexes.build(self._records.values(), self._extract, self._embed)
             if not self._ledger.read().isdisjoint(self._records):
                 raise MemoryUnavailable("Consent changed during rebuild")
+        except LinAlgError:
+            candidate = None
+            failed_fit = True
         except Exception:
             # Raise outside the handler so callback exceptions carrying transcript
             # content are not linked to the public error via __context__.
             candidate = None
+        if failed_fit:
+            raise RetrievalUnavailable("Dense retrieval unavailable") from None
         if candidate is None:
             raise MemoryUnavailable("Memory unavailable until rebuild succeeds") from None
         self._state = candidate
@@ -161,7 +173,8 @@ class MemoryEngine:
     def evaluate_query(self, query: str) -> dict[str, Selection]:
         """Evaluate both orders and their evidence gates on the same locked snapshot."""
         with self._read() as index:
-            request = interpret(query, year=self._calendar_year())
+            year = self._calendar_year()
+            request = interpret(query, year=year)
             records = self._records
             temporal_sources = None
             request = request or current_question(query, index.snapshot_at)
@@ -172,7 +185,8 @@ class MemoryEngine:
                 state = lookup(index, request)
                 temporal_sources = {c.source_id for c in state.active} if state else set()
             hits = self._compare(index, query)
-            return {method: select(query, hits, records, method, temporal_sources=temporal_sources)
+            return {method: select(query, hits, records, method, year=year,
+                                   temporal_sources=temporal_sources)
                     for method in ("dense", "hybrid")}
 
     def _calendar_year(self) -> int | None:
@@ -195,7 +209,7 @@ class MemoryEngine:
 
     @staticmethod
     def _attributed(index: Indexes, records: dict[str, Transcript], query: str,
-                    hits: tuple[Ranked, ...]) -> Answer:
+                    hits: tuple[Ranked, ...], *, cutoff: datetime | None = None) -> Answer:
         # An explicit self-report can have changed or expired since its recording.
         scope = Scope.parse(query)
         if scope and scope.preference and index.snapshot_at is not None:
@@ -203,7 +217,7 @@ class MemoryEngine:
                       if subject.casefold() == scope.subject for c in claims
                       if c.predicate == "preference" and c.speaker == c.subject]
             if direct:
-                state = resolve(direct, "preference", index.snapshot_at)
+                state = resolve(direct, "preference", cutoff or index.snapshot_at)
                 answer = state.answer()
                 retrieved = {h.record_id for h in hits if h.rrf > 0}
                 if not retrieved.issuperset(answer.evidence_ids):
@@ -292,7 +306,7 @@ class MemoryEngine:
                     index = Indexes.build(records.values(), self._extract, self._embed)
                 hits = self._compare(index, question)
                 retrieved = tuple(h.record_id for h in hits if h.rrf > 0)
-                expected = self._attributed(index, records, question, hits)
+                expected = self._attributed(index, records, question, hits, cutoff=cutoff)
                 answer = release(candidate if candidate is not None else expected, expected,
                                  permitted=records, retrieved=retrieved)
                 return HistoricalResult(answer, retrieved_ids=retrieved,

@@ -145,8 +145,9 @@ def report(rows: list[dict]) -> str:
     lines += [
         "", "## Interpretation", "",
         "Rankings share permitted inputs, recording cutoffs and token normalization. "
-        "The [gate](../chronis/selection.py) checks temporal availability, roles or topic "
-        "overlap as applicable. These are development cases. The scores describe retrieval "
+        "The [gate](../chronis/selection.py) checks temporal availability or roles for direct "
+        "lookups. For event queries it applies the shared event rules only to each method’s "
+        "top five. This tests a rule-assisted filter on development cases. The scores describe retrieval "
         "on this suite and do not establish answer correctness or performance on new data.",
     ]
     return "\n".join(lines) + "\n"

@@ -28,6 +28,10 @@ class Question:
 
 
 def _target(text: str) -> tuple[str, str] | None:
+    # A confirmation asks about a report on that date. A standing property
+    # from an earlier date cannot establish that a confirmation occurred.
+    if re.search(r"\bconfirm(?:ed)?\b", text):
+        return None
     # A possessive name is a requested subject, never a reporting speaker.
     named = re.findall(r"\b([\w-]+)'s\b", text)
     personal = re.search(r"\b(i|my|me)\b", text)
