@@ -65,6 +65,20 @@ class MemoryEngine:
             self._rebuild()
             return len(self._records)
 
+    def ingest_file(self, source: Path | None = None) -> int:
+        """Link a validated CLI source, or reimport the linked file on restart."""
+        try:
+            path = source.resolve() if source is not None else self._ledger.linked_source()
+            if path is None:
+                raise ValueError("Ingest a JSONL file before asking a question.")
+            with path.open(encoding="utf-8") as lines:
+                size = self.ingest(lines)
+            if source is not None:
+                self._ledger.link_source(path)
+            return size
+        except sqlite3.Error:
+            raise MemoryUnavailable("Cannot verify the linked source") from None
+
     def delete(self, record_id: str) -> None:
         """Withdraw an ID even if it is absent or was already deleted."""
         if not isinstance(record_id, str) or not record_id or record_id != record_id.strip():

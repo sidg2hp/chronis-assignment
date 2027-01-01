@@ -56,3 +56,20 @@ class Tombstones:
             self._verify(db)
             db.executemany("INSERT OR IGNORE INTO revoked(id) VALUES (?)",
                            ((key,) for key in keys))
+
+    def link_source(self, source: Path) -> None:
+        """Remember the CLI's input location without duplicating the transcript."""
+        with closing(sqlite3.connect(self._uri, uri=True)) as db, db:
+            self._verify(db)
+            db.execute("CREATE TABLE IF NOT EXISTS cli_source "
+                       "(slot INTEGER PRIMARY KEY CHECK(slot=1), path TEXT NOT NULL)")
+            db.execute("INSERT OR REPLACE INTO cli_source VALUES(1, ?)", (str(source),))
+
+    def linked_source(self) -> Path | None:
+        with closing(sqlite3.connect(self._uri, uri=True)) as db:
+            self._verify(db)
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                              "AND name='cli_source'").fetchone():
+                return None
+            row = db.execute("SELECT path FROM cli_source WHERE slot=1").fetchone()
+            return Path(row[0]) if row else None
