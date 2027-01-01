@@ -141,3 +141,30 @@ class HistoryTests(unittest.TestCase):
             else:
                 self.assertEqual(result.status, "insufficient_evidence")
                 self.assertEqual(result.evidence_ids, [])
+
+    def test_multiple_properties_and_successive_changes_in_one_record(self):
+        self.engine.ingest([line("one", "04-15",
+                                 "My bus route is Hill Road and my notebook is violet. "
+                                 "I've changed my bus route to Elm Street on April 20.")])
+        for predicate, day, expected in (("bus route", "04-16", "Hill Road"),
+                                         ("notebook", "04-16", "violet"),
+                                         ("bus route", "04-21", "Elm Street")):
+            result = self.engine.ask_temporal("Uma", predicate, valid_at=at(day))
+            self.assertEqual((result.answer, result.evidence_ids), (expected, ["one"]))
+        self.engine.delete("one")
+        self.assertEqual(self.engine.timeline("Uma"), ())
+
+    def test_simultaneous_incompatible_accounts_in_one_row_remain_unresolved(self):
+        self.engine.ingest([line("same", "01-01", "My route is Cedar. My route is Oak.")])
+        result = self.engine.ask("What is Uma's route?")
+        self.assertEqual(result.status, "contradiction")
+        self.assertEqual(result.evidence_ids, ["same"])
+        self.assertIn("Cedar", result.answer)
+        self.assertIn("Oak", result.answer)
+
+    def test_trailing_interval_does_not_replace_preference_permanently(self):
+        self.engine.ingest([line("usual", "01-01", "I like pears."),
+                            line("week", "01-05", "I prefer plums from January 6 to January 12.")])
+        for day, value in (("01-05", "pears"), ("01-12", "plums"), ("01-13", "pears")):
+            self.assertEqual(self.engine.ask_temporal(
+                "Uma", "preference", valid_at=at(day)).answer, value)

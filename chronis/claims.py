@@ -11,7 +11,7 @@ from .temporal import LOCAL, Fact
 from .transcript import Transcript
 
 DAY = timedelta(days=1)
-SPAN = rf"from ({DATE}) through ({DATE})"
+SPAN = rf"from ({DATE}) (?:through|to) ({DATE})"
 
 
 def extract_claims(row: Transcript) -> tuple[Fact, ...]:
@@ -39,6 +39,8 @@ def _facts(row: Transcript, text: str) -> Iterator[Fact]:
     paid = re.search(r"\b(\w+) paid (\d+) rupees in total\.", text, re.I)
     when = re.search(rf"\b({DATE}) (?:receipt|$)|\bon ({DATE})\.", text, re.I)
     if purchase and paid and when:
+        if not re.search(r"\breceipt\b", text, re.I) or len(re.findall(r"\bcamera\b", text, re.I)) != 1:
+            return
         # Do not join a price and an unrelated date across different purchases.
         if len(list(DATES.finditer(text))) != 1 or len(re.findall(r"\bpaid\b", text, re.I)) != 1:
             return
@@ -59,9 +61,11 @@ def _facts(row: Transcript, text: str) -> Iterator[Fact]:
         if end <= start:
             return
         body = text[span.end():].lstrip(", .")
+        if not body:
+            body = text[:span.start()].rstrip(" ,")
         if m := re.fullmatch(r"I prefer ([\w -]+)[.!]?", body, re.I):
             yield Fact("preference", m[1], start, end, "temporary_exception")
-        elif m := re.fullmatch(r"My ([\w -]+?) is ([\w -]+)[.!]?", body, re.I):
+        elif m := re.fullmatch(r"(?:temporarily |only )?my ([\w -]+?) (?:will be|is) ([\w -]+)[.!]?", body, re.I):
             yield Fact(property_name(m[1]), m[2], start, end, "time_scoped_fact")
         elif re.match(r"No running\b", body, re.I):
             yield Fact("weekday run", "paused", start, end, "temporary_exception")
@@ -69,8 +73,15 @@ def _facts(row: Transcript, text: str) -> Iterator[Fact]:
             yield Fact("weekday run", m[1], start, end, "temporary_exception")
         return
 
-    if fact := change(row, text):
-        yield fact
+    # A single session can update several properties. Keep each source ID
+    # attached and let simultaneous, incompatible values remain a conflict.
+    clauses = re.split(r"[.!;]\s+", text)
+    # Do not guess how an adjoining date scopes a coordinated statement.
+    clauses = [piece for clause in clauses for piece in (
+        [clause] if DATES.search(clause) else re.split(r",? and (?=(?:my|I) )", clause, flags=re.I))]
+    facts = [fact for clause in clauses if (fact := change(row, clause))]
+    if facts:
+        yield from dict.fromkeys(facts)
     elif m := re.search(r"I always pick ([\w -]+?) over [\w -]+ at breakfast\.", text, re.I):
         yield Fact("breakfast drink", m[1], recorded)
     elif m := re.match(r"My breakfast order's still ([\w -]+)\.", text, re.I):

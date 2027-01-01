@@ -18,7 +18,10 @@ def change(row: Transcript, text: str) -> Fact | None:
     """Recognize an explicit replacement without guessing an unmentioned start date."""
     for clause in re.split(r"[.!]\s+", text.replace("’", "'")):
         clause = clause.rstrip(".!").strip()
-        if not re.search(r"\b(?:switched|changed|replaced|started|prefer|"
+        clause = re.sub(r"\bI['’]ve (switched|changed|replaced)\b", r"I \1", clause, flags=re.I)
+        clause = re.sub(r"\bI (now )?go with\b", r"I \1prefer", clause, flags=re.I)
+        clause = re.sub(r"^My ([\w -]+?)'s (now )?", r"My \1 is \2", clause, flags=re.I)
+        if not re.search(r"\b(?:switched|changed|replaced|started|prefer|like|"
                          r"having|drinking|drink|beverage|order|is)\b", clause, re.I):
             continue
         if _UNCERTAIN.search(clause) or any(mark in clause for mark in ('"', "?", "“", "”")):
@@ -52,15 +55,15 @@ def change(row: Transcript, text: str) -> Fact | None:
             key, value = property_name(m[1]), m[3]
             replaced = m[2].casefold() != "is" or bool(dates)
         elif m := re.fullmatch(rf"I(?:'ve been| have been| started| now| usually| always)? "
-                               rf"(?:prefer|drink|drinking|having|have) ({_VALUE})", clause, re.I):
-            if not meal and "prefer " not in clause.casefold():
+                               rf"(?:prefer|like|drink|drinking|having|have) ({_VALUE})", clause, re.I):
+            if not meal and not re.search(r"\b(?:prefer|like) ", clause, re.I):
                 continue
             value = m[1]
             replaced = bool(dates or re.search(r"\b(?:started|now)\b", clause, re.I))
         else:
             continue
         if re.search(r"\b(?:from|to|through|on|since|during|for|because|and|or|but|every|"
-                     r"today|before|after|ago|this|while|over|now|in|at)\b", value, re.I):
+                     r"today|before|after|ago|this|while|over|now|still|in|at)\b", value, re.I):
             continue
         return Fact(key, value, start, replaces=replaced, explicit_date=bool(dates))
     return None
