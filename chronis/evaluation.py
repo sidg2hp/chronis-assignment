@@ -18,6 +18,12 @@ def cutoff(day: str) -> datetime:
     return datetime.combine(date.fromisoformat(day) + timedelta(days=1), time.min, LOCAL)
 
 
+def _recall(ids: tuple[str, ...], gold: set[str], mode: str) -> float:
+    """Fraction of distinct required IDs, or one hit for interchangeable sources."""
+    count = len(gold.intersection(ids))
+    return float(count > 0) if mode == "any" else count / len(gold)
+
+
 def score(result: Selection, case: dict) -> dict:
     gold = set(case["expected_evidence_ids"])
     correct = result.abstain == case["should_abstain"]
@@ -25,9 +31,7 @@ def score(result: Selection, case: dict) -> dict:
     row = {"abstention_correct": correct, "gold_ranks": ranks}
     if gold:
         for k in K:
-            count = len(gold.intersection(result.ranking[:k]))
-            row[f"recall_{k}"] = (float(count > 0) if case["evidence_match"] == "any"
-                                  else count / len(gold))
+            row[f"recall_{k}"] = _recall(result.ranking[:k], gold, case["evidence_match"])
         row["rr"] = 1 / min(ranks.values()) if ranks else 0.0
     return row
 
@@ -47,10 +51,17 @@ def benchmark() -> list[dict]:
                 snapshots[day] = engine, size
             engine, size = snapshots[day]
             decisions = engine.evaluate_query(case["question"])
+            # Labels are attached only after both rankings and decisions are final.
+            gold = set(case["expected_evidence_ids"])
+            mode = case["evidence_match"]
             for method, result in decisions.items():
-                output.append(dict(id=case["id"], recorded_through=day, corpus_size=size,
-                                   method=method, ranking=result.ranking, eligible=result.eligible,
-                                   abstain=result.abstain, **score(result, case)))
+                output.append(dict(
+                    id=case["id"], question=case["question"], recorded_through=day,
+                    corpus_size=size, method=method, ranking=result.ranking, eligible=result.eligible,
+                    abstain=result.abstain, should_abstain=case["should_abstain"],
+                    expected_evidence_ids=case["expected_evidence_ids"], evidence_match=mode,
+                    eligible_recall=_recall(result.eligible, gold, mode) if gold else None,
+                    **score(result, case)))
     return output
 
 
@@ -67,39 +78,77 @@ def report(rows: list[dict]) -> str:
         "| Ranking | Recall@1 | Recall@3 | Recall@5 | MRR | Abstention accuracy |",
         "|---|---:|---:|---:|---:|---:|",
     ]
-    for method in ("dense", "hybrid"):
-        subset = [r for r in rows if r["method"] == method]
+    by_method = {method: {r["id"]: r for r in rows if r["method"] == method}
+                 for method in ("dense", "hybrid")}
+    dense, hybrid = by_method["dense"], by_method["hybrid"]
+    if dense.keys() != hybrid.keys() or len(rows) != 2 * len(dense):
+        raise ValueError("Expected one dense and one hybrid result per question")
+    for method, cases in by_method.items():
+        subset = cases.values()
         scored = [r for r in subset if "rr" in r]
         metrics = [mean(r[key] for r in scored) for key in ("recall_1", "recall_3", "recall_5", "rr")]
         correct = sum(r["abstention_correct"] for r in subset)
         lines.append(f"| {method} | " + " | ".join(f"{x:.4f}" for x in metrics)
                      + f" | {correct}/{len(subset)} ({correct/len(subset):.2%}) |")
+    empty = [key for key, r in dense.items() if not r["expected_evidence_ids"]]
+    n = len(dense) - len(empty)
     lines += [
-        "",
-        "Recall and MRR average 17 cases with gold evidence. Recall counts distinct required "
-        "IDs, with full credit for either source in Q05. MRR uses the first gold hit in the "
-        "full positive ranking and zero for a miss. Seven empty gold sets are excluded.",
-        "",
-        "Abstention accuracy measures a retrieval decision across all 24 cases. For both "
-        "rankings the gate abstains if no top-five candidate survives. For recognized "
-        "historical questions, only active claims known by the cutoff qualify. "
-        "This shared post-ranking test leaves both raw ranking orders intact. Recognized role "
-        "questions use the attribution check. Other questions require two shared terms "
-        "excluding participant names, or a shared hyphenated numeric identifier. The gate "
-        "rejects selected command cues and conditional statements outside conditional queries. Questions about quitting require an explicit cessation statement.",
-        "",
-        "A candidate can still be irrelevant or fail to support every part of a question. "
-        "These measurements do not evaluate generated answers, temporal resolution or citation validity.",
-        "",
-        "## Incorrect abstention decisions", "",
-        "| Method | Expected abstention, found candidate | Expected evidence, abstained |",
-        "|---|---|---|",
+        "", "## Scoring", "",
+        f"- **Recall@K** averages {n} per-question scores before filtering. Each score is "
+        "the number of distinct required IDs in the first K ranks divided by the number "
+        "required. Q05 earns one point for either allowed source. Context IDs earn no credit.",
+        f"- **MRR** averages the reciprocal of the first relevant rank across the same {n} "
+        "questions. Search the full positive ranking and use zero for a miss.",
+        f"- **Empty gold sets** ({', '.join(empty)}) have no ranking target. Their JSONL "
+        "rows omit recall and reciprocal rank and use null for eligible recall. They still "
+        "count towards abstention accuracy.",
+        f"- **Abstention accuracy** divides correct decisions by all {len(dense)} questions. "
+        "The shared gate abstains if no top-five candidate survives. Contradictions require "
+        "evidence and count as non-abstentions.",
+        "", "## Evidence after filtering", "",
+        "A correct decision to proceed can still rely on an irrelevant candidate. "
+        "This diagnostic applies the same recall rule to the surviving top-five IDs. "
+        "The answer engine can search beyond these candidates.", "",
+        "| Ranking | Correct abstentions | Correct non-abstentions | Mean recall after filtering | Incomplete evidence |",
+        "|---|---:|---:|---:|---|",
     ]
-    for method in ("dense", "hybrid"):
-        errors = [r for r in rows if r["method"] == method and not r["abstention_correct"]]
-        columns = [", ".join(r["id"] for r in errors if r["abstain"] == a) or "None"
-                   for a in (False, True)]
-        lines.append(f"| {method} | " + " | ".join(columns) + " |")
+    for method, cases in by_method.items():
+        positives = [r for r in cases.values() if not r["should_abstain"]]
+        negatives = [r for r in cases.values() if r["should_abstain"]]
+        missing = [r["id"] for r in positives if r["eligible_recall"] < 1]
+        lines.append(f"| {method} | {sum(r['abstain'] for r in negatives)}/{len(negatives)} "
+                     f"| {sum(not r['abstain'] for r in positives)}/{len(positives)} "
+                     f"| {mean(r['eligible_recall'] for r in positives):.4f} "
+                     f"| {', '.join(missing) or 'None'} |")
+    lines += [
+        "", "## Per-question comparison", "",
+        "Ranks follow the evidence IDs in the order shown. A plus requires all listed IDs. "
+        "A dash means there is no gold set. The last two columns show the actual decisions. "
+        "The [JSONL results](benchmark.jsonl) include the questions, full rankings, "
+        "surviving IDs and individual scores.", "",
+        "| ID | Gold IDs | Dense ranks | Hybrid ranks | Expected | Dense | Hybrid |",
+        "|---|---|---|---|---|---|---|",
+    ]
+
+    def decision(abstain):
+        return "Abstain" if abstain else "Proceed"
+
+    for key, d in dense.items():
+        h = hybrid[key]
+        ids = d["expected_evidence_ids"]
+        joiner = " or " if d["evidence_match"] == "any" else " + "
+        ranks = [", ".join(str(r["gold_ranks"].get(i, "miss")) for i in ids) or "—"
+                 for r in (d, h)]
+        lines.append(f"| {key} | {joiner.join(ids) or '—'} | {ranks[0]} | {ranks[1]} "
+                     f"| {decision(d['should_abstain'])} | {decision(d['abstain'])} "
+                     f"| {decision(h['abstain'])} |")
+    lines += [
+        "", "## Interpretation", "",
+        "Rankings share permitted inputs, recording cutoffs and token normalization. "
+        "The [gate](../chronis/selection.py) checks temporal availability, roles or topic "
+        "overlap as applicable. These are development cases. The scores describe retrieval "
+        "on this suite and do not establish answer correctness or performance on new data.",
+    ]
     return "\n".join(lines) + "\n"
 
 

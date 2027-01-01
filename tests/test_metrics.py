@@ -64,3 +64,39 @@ class MetricsTests(unittest.TestCase):
         self.assertEqual(report(rows), (ROOT / "reports/benchmark.md").read_text(encoding="utf-8"))
         stored = (ROOT / "reports/benchmark.jsonl").read_text(encoding="utf-8").splitlines()
         self.assertEqual(json.loads(json.dumps(rows)), list(map(json.loads, stored)))
+
+    def test_saved_scores_can_be_recomputed_from_rankings_and_frozen_labels(self):
+        cases = {c["id"]: c for c in map(json.loads, (ROOT / "data/evaluation.jsonl")
+                                        .read_text(encoding="utf-8").splitlines())}
+        rows = list(map(json.loads, (ROOT / "reports/benchmark.jsonl")
+                        .read_text(encoding="utf-8").splitlines()))
+        for method in ("dense", "hybrid"):
+            subset = [r for r in rows if r["method"] == method]
+            self.assertCountEqual([r["id"] for r in subset], list(cases))
+            empty = 0
+            for row in subset:
+                case = cases[row["id"]]
+                for field in ("question", "recorded_through", "expected_evidence_ids",
+                              "evidence_match", "should_abstain"):
+                    self.assertEqual(row[field], case[field])
+                self.assertEqual(row["abstention_correct"], (not row["eligible"]) == case["should_abstain"])
+                gold = case["expected_evidence_ids"]
+                if not gold:
+                    empty += 1
+                    self.assertTrue({"recall_1", "recall_3", "recall_5", "rr"}.isdisjoint(row))
+                    self.assertIsNone(row["eligible_recall"])
+                    continue
+                order = row["ranking"]
+                self.assertEqual(len(order), len(set(order)))
+                ranks = {key: order.index(key) + 1 for key in gold if key in order}
+                self.assertEqual(row["gold_ranks"], ranks)
+                self.assertEqual(row["rr"], 1 / min(ranks.values()) if ranks else 0)
+                for key, ids in (("recall_1", order[:1]), ("recall_3", order[:3]),
+                                 ("recall_5", order[:5]), ("eligible_recall", row["eligible"])):
+                    matches = sum(item in ids for item in gold)
+                    expected = int(matches > 0) if case["evidence_match"] == "any" else matches / len(gold)
+                    self.assertEqual(row[key], expected, (row["id"], method, key))
+            self.assertEqual(empty, 7)
+        for invalid in (rows[:-1], rows + rows[:1]):
+            with self.assertRaises(ValueError):
+                report(invalid)
