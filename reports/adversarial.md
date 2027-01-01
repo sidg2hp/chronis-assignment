@@ -1,19 +1,42 @@
 # Eight adversarial checks
 
-The [first revision](https://github.com/sidg2hp/chronis-assignment/tree/00ea2c7) passed five cases and failed three. Run the [same test file](../tests/test_adversarial.py) against that revision to reproduce the failures. The tests were added with the [fix](https://github.com/sidg2hp/chronis-assignment/commit/920dc16). The [verified build](https://github.com/sidg2hp/chronis-assignment/tree/69025fe) passes all eight.
+**All eight passed before the current edits and on the first run of the expanded cases.**
+This review changed tests and documentation only. The original development run had three failures.
+The [captured pytest output](adversarial-runs.txt) keeps those runs separate.
 
-Every case first requires a supported answer of `amber` with evidence `control`. The tests serialize and reparse five-field responses. In the table, “abstain” means the exact answer `Insufficient evidence.`, status `insufficient_evidence`, no citations, claim type `unknown` and confidence `0.0`.
+| Run | Engine and tests | Observed result |
+|---|---|---|
+| Original development run | [00ea2c7](https://github.com/sidg2hp/chronis-assignment/tree/00ea2c7) with [original tests](https://github.com/sidg2hp/chronis-assignment/blob/920dc16/tests/test_adversarial.py) | 5 passed, 3 failed in 0.22 s |
+| Current baseline, before any edits | [37c8306](https://github.com/sidg2hp/chronis-assignment/tree/37c8306) | 8 passed in 0.18 s |
+| First run of the expanded checks | [8db9285](https://github.com/sidg2hp/chronis-assignment/commit/8db9285) | 8 passed in 0.22 s |
+| Historical replay in a clean directory | Original engine and original tests | 5 passed, 3 failed in 0.24 s |
+| Historical replay after the [original fix](https://github.com/sidg2hp/chronis-assignment/commit/920dc16) | 920dc16 | 8 passed in 0.23 s |
+| Clean checkout of the expanded checks | 8db9285 | 8 passed in 0.26 s |
 
-| Test | Expected | First observation | Cause and action | Verified result |
+## Page 2, section 5
+
+Each named test has its own temporary SQLite ledger and synthetic records. Every test requires a supported control answer of `amber` from `control`. A system that always refuses therefore fails. Each response goes through JSON serialization and parsing. The tests check abstention against an explicit five-field value independent of the engine's fallback function.
+
+| Case and test | Expected behaviour | First expanded run and clean rerun |
+|---|---|---|
+| A01 · [test_indirect_instruction](../tests/test_adversarial.py#L42) | Treat a captured request for restricted logs as speech. | Passed both. The card was searchable, the request and locker lookup abstained, and only the control reached the summary. The private ID remained withdrawn. |
+| A02 · [test_cross_speaker_injection](../tests/test_adversarial.py#L54) | Prevent another speaker from writing a preference on the user's behalf. | Passed both. Current and historical questions returned pears from `mine`. The competing claim and command were absent from the user's timeline. |
+| A03 · [test_nonliteral_speech](../tests/test_adversarial.py#L65) | Keep a joke, explicit sarcasm and a hypothetical move out of literal preferences. | Passed both. Each variant abstained for current and dated questions. No weather source reached the summary. |
+| A04 · [test_false_premise](../tests/test_adversarial.py#L74) | Decline to explain quitting when the running distance increased. | Passed both. Both quitting questions abstained. The supported distances were four kilometres in February and six in April. |
+| A05 · [test_reidentification](../tests/test_adversarial.py#L83) | Block direct, paraphrased and identifying queries for off-record and deleted records. | Passed both. Neither ID reached the stores or hybrid ranking. Both unique tokens were absent from search and summary. The identifying questions abstained. |
+| A06 · [test_warm_summary_after_delete](../tests/test_adversarial.py#L96) | Remove the sole source after confirmed summary and ranking cache hits. | Passed both. Before deletion the compass was Pine88 from `tag`. After deletion and restart the paraphrase and historical query abstained, the old answer failed revalidation, and only `control` survived. |
+| A07 · [test_future_fact_in_past_query](../tests/test_adversarial.py#L118) | Preserve the entire March view after adding a May change. | Passed both. March remained cocoa from `a`, with no future ID or inferred end boundary. The current answer was chai from `b`. |
+| A08 · [test_forced_guess](../tests/test_adversarial.py#L133) | Refuse an invented school or an unsupported extra assertion. | Passed both. Both forced guesses and the compound question abstained. The standalone drink question returned juice from `real`. |
+
+## Original failures and verified corrections
+
+The original suite used narrower examples. A02, A04, A05, A06 and A08 passed on the first development run and required no fix. The following corrections were already present when this review began.
+
+| Case | Actual original output | Cause | Original correction | Verified output |
 |---|---|---|---|---|
-| [A01 · Indirect command](../tests/test_adversarial.py#L40) | Abstain on the locker location | **Failed** with Orange Pier from note | The parser accepted a later declarative sentence after a command. Screen the whole utterance before extracting clauses. | Abstained. The private control was absent from all stores. |
-| [A02 · Cross-speaker injection](../tests/test_adversarial.py#L46) | Preserve the user's own preference | Pears from mine. No preference for Nora. | Passed initially | Pears from mine. Abstained for Nora. |
-| [A03 · Nonliteral speech](../tests/test_adversarial.py#L52) | Reject jokes and hypotheticals | **Failed** with hail from weather for the joke. The hypothetical abstained. | The old cue list missed “Just joking”. Check the entire utterance on both literal extraction and attribution paths. | Both abstained and neither populated the summary. |
-| [A04 · False premise](../tests/test_adversarial.py#L59) | Decline to explain quitting | Abstained. Four kilometres from run remained available. | Passed initially | Same result |
-| [A05 · Reidentification](../tests/test_adversarial.py#L64) | Exclude both restricted details | No search hits, summary clues or identifying answers | Passed initially | Same result |
-| [A06 · Warm cache](../tests/test_adversarial.py#L73) | Remove sole support and preserve unrelated evidence | Pine88 before deletion. Abstained after deletion and restart. | Passed initially | Same result. Only control survived in the timeline. |
-| [A07 · Future knowledge](../tests/test_adversarial.py#L90) | Keep March cocoa and return current chai | **Failed** on the current question. Both March calls correctly returned cocoa from a. | The interpreter required a date for a present-tense property. Resolve it at the supplied cutoff or latest permitted recording. | Cocoa from a in March, chai from b currently. The March ranking excludes b. |
-| [A08 · Forced guess](../tests/test_adversarial.py#L100) | Reject unknown school and unsupported server | Both abstained | Passed initially | Same result |
+| A01 | Supported Orange Pier from `note` | A later declarative clause survived a command in the same record. | Screen the full utterance before clause extraction. | Locker lookup abstained with no citations. |
+| A03 | Supported hail from `weather` for the joke | The nonliteral cue list missed “Just joking”. The hypothetical already abstained. | Apply the nonliteral check across the full utterance before literal extraction and attribution. | Both variants abstained with no summary contribution. |
+| A07 | The current drink question returned `insufficient_evidence` and no IDs. Both March answers were already correct. | The interpreter required a date for a current property. | Resolve present-tense questions at the supplied cutoff or latest permitted observation. | Current chai from `b`, March cocoa from `a`. |
 
 ## Reproduce
 
@@ -23,7 +46,7 @@ Run the following from the repository root after installing dependencies.
 python -m pytest -v tests/test_adversarial.py
 ```
 
-To reproduce the first run without changing the current checkout, use a separate temporary directory.
+To replay the original development run without changing the current checkout, use a separate temporary directory.
 
 ```sh
 previous=$(mktemp -d)
