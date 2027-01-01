@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from chronis.answer import Answer
 from chronis.engine import MemoryEngine, MemoryUnavailable
-from chronis.policy import abstain
+from chronis.policy import abstain, release
 from chronis.temporal import LOCAL
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -129,6 +129,35 @@ class GroundingTests(unittest.TestCase):
         self.assertEqual(self.engine.ask("Why did I quit running in April?"), abstain())
         self.engine.delete("m005")
         self.assertEqual(self.engine.ask(question), abstain())
+
+    def test_valid_citation_cannot_license_a_new_subject_or_date(self):
+        question = "Under what condition would Aisha join my runs?"
+        good = self.engine.ask(question)
+        self.assertEqual(good.status, "supported")
+        self.assertEqual(good.evidence_ids, ["m005"])
+        for mutation, wording in (
+            ("subject", good.answer.replace("Aisha", "Ravi", 1)),
+            ("date", good.answer.replace("then", "on 2026-01-19", 1)),
+        ):
+            with self.subTest(mutation=mutation):
+                forged = replace(good, answer=wording)
+                self.assertNotEqual(forged.answer, good.answer)
+                with patch("chronis.composition.render", return_value=forged), \
+                        patch("chronis.composition.release", wraps=release) as gate:
+                    payload = self.engine.ask(question).to_json()
+
+                # Prove the real validator saw the mutation and an eligible citation.
+                gate.assert_called_once()
+                candidate, verified = gate.call_args.args
+                self.assertEqual(candidate, forged)
+                self.assertEqual(verified, good)
+                self.assertEqual(candidate.evidence_ids, verified.evidence_ids)
+                self.assertIn("m005", gate.call_args.kwargs["permitted"])
+                self.assertIn("m005", gate.call_args.kwargs["retrieved"])
+                self.assertEqual(json.loads(payload), {
+                    "answer": "Insufficient evidence.", "status": "insufficient_evidence",
+                    "evidence_ids": [], "claim_type": "unknown", "confidence": 0.0,
+                })
 
     def test_concurrent_revocation_cannot_publish_an_event_answer(self):
         good = self.engine.ask(DELIVERY)
