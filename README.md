@@ -76,6 +76,33 @@ current property. A hit skips ranking. The engine still resolves the property,
 replays the sources and checks the proposed answer and ledger. Dated queries
 bypass this cache. No cache crosses an ingest, rebuild or process boundary.
 
+### Repeat with independent evidence
+
+Run `python -m chronis.demo_update --independent`. Two fictional sessions
+independently report the same switch to tea effective February 1. The second
+report, c03, was recorded on February 3. Each report can establish the
+change on its own.
+
+| Step | Value | Evidence | Ranking cache |
+|---|---|---|---|
+| Initial ingest | coffee | c01 | miss |
+| Ingest both reports | tea | c02, c03 | miss |
+| Repeat question | tea | c02, c03 | hit |
+| Delete c02 and ask again | tea | c03 | miss |
+| Restart and paraphrase | tea | c03 | miss |
+| Delete c03 and ask again | coffee | c01 | miss |
+
+Withdrawal applies to one source ID. Rebuilding removes its ranking contribution,
+citations and derived interval boundaries. After deleting c02, only c03 closes the
+coffee interval. The old two-ID response fails validation even though its wording
+is still correct. A February 2 query using only knowledge available then returns
+coffee because c03 had yet to be recorded. Removing the final tea source reopens
+the coffee interval in the current view as well.
+
+The integration tests withdraw each tea record in turn using separate ledgers.
+They compare the live and restarted engines with a clean import that never saw
+the withdrawn record, including both retrieval signals, the summary and timeline.
+
 ### One-shot file mode
 
 The following command loads the fictional corpus, checks consent and returns one JSON response.

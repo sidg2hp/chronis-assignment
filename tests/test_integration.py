@@ -23,6 +23,16 @@ class UpdateTraceTests(unittest.TestCase):
             dict(step="restart", value="coffee", ids=["c01"], cache="miss"),
         ])
 
+    def test_independent_support_survives_withdrawal_and_restart(self):
+        self.assertEqual(run_demo(independent=True), [
+            dict(step="baseline", value="coffee", ids=["c01"], cache="miss"),
+            dict(step="update", value="tea", ids=["c02", "c03"], cache="miss"),
+            dict(step="repeat", value="tea", ids=["c02", "c03"], cache="hit"),
+            dict(step="delete c02", value="tea", ids=["c03"], cache="miss"),
+            dict(step="restart", value="tea", ids=["c03"], cache="miss"),
+            dict(step="delete c03", value="coffee", ids=["c01"], cache="miss"),
+        ])
+
 
 class IntegrationTests(unittest.TestCase):
     def setUp(self):
@@ -90,6 +100,52 @@ class IntegrationTests(unittest.TestCase):
             surviving, = engine.timeline("user")
             self.assertEqual((surviving.source_id, surviving.valid_to, surviving.ended_by),
                              ("c01", None, ()))
+
+    def test_each_tea_source_matches_a_clean_import_after_withdrawing_the_other(self):
+        _, path = write_snapshots(self.folder, independent=True)
+        rows = path.read_text(encoding="utf-8").splitlines()
+        for removed, kept in (("c02", "c03"), ("c03", "c02")):
+            with self.subTest(removed=removed):
+                ledger = self.folder / f"drop-{removed}.sqlite"
+                live = MemoryEngine(ledger)
+                live.ingest_file(path)
+                original = live.ask(QUESTION)
+                self.assertEqual(original.evidence_ids, ["c02", "c03"])
+                self.assertTrue(live.inspect_question(QUESTION).cache_hit)
+                warm = live.summary("user")
+                self.assertIs(warm, live.summary("user"))
+                self.assertEqual(warm.evidence_ids, ("c02", "c03"))
+                self.assertEqual(live.timeline("user")[0].ended_by, ("c02", "c03"))
+                self.assertTrue(all(live.trace(removed).values()))
+                live.delete(removed)
+                self.assertEqual(Tombstones(ledger).read(), {removed})
+
+                # This reference engine has never seen the withdrawn source.
+                clean = MemoryEngine(self.folder / f"clean-{kept}.sqlite")
+                clean.ingest(r for r in rows if json.loads(r)["id"] != removed)
+                for restart in (False, True):
+                    if restart:
+                        live = MemoryEngine(ledger)
+                        self.assertEqual(live.ingest_file(), 2)
+                    query = PARAPHRASE if restart else QUESTION
+                    view = live.inspect_question(query)
+                    self.assertIs(view.cache_hit, False)
+                    self.assertEqual(view, clean.inspect_question(query))
+                    self.assertEqual((view.answer.status, view.answer.answer, view.answer.evidence_ids),
+                                     ("supported", "tea", [kept]))
+                    self.assertNotIn(removed, view.retrieved_ids)
+                    self.assertEqual(live.inspect_question(query, candidate=original).answer, abstain())
+                    self.assertEqual(live.search("tea"), (kept,))
+                    self.assertEqual(live.compare("tea"), clean.compare("tea"))
+                    self.assertEqual(live.summary("user"), clean.summary("user"))
+                    self.assertEqual(live.summary("user").evidence_ids, (kept,))
+                    self.assertFalse(any(live.trace(removed).values()))
+                    self.assertTrue(all(live.trace(kept).values()))
+                    self.assertEqual(live.timeline("user"), clean.timeline("user"))
+                    self.assertEqual(live.timeline("user")[0].ended_by, (kept,))
+                    # Only c02 was recorded by February 2. Never backfill c03 into that view.
+                    early = live.ask("What was my breakfast drink on February 2?")
+                    self.assertEqual(early.evidence_ids, ["c02"] if kept == "c02" else ["c01"])
 
     def test_deleting_both_records_cannot_resurrect_either_after_restart(self):
         _, (empty,) = self.cli("ingest", str(self.after), "delete", "c02",
