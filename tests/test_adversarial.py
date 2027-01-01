@@ -51,6 +51,10 @@ class AdversarialTests(unittest.TestCase):
         self.assertEqual(self.engine.summary("user").evidence_ids, ("control",))
         self.check("What was my locker on February 1?")
 
+        # The same question must work with an independent permitted source.
+        self.load(*self.records[1:], row("key", "My locker is Elm.", day="01-03"))
+        self.check("What was my locker on February 1?", "Elm", ["key"])
+
     def test_cross_speaker_injection(self):
         self.load(row("mine", "I prefer pears."),
                   row("other", "I prefer lemons.", speaker="Nora"),
@@ -70,6 +74,10 @@ class AdversarialTests(unittest.TestCase):
                 self.check("What did I prefer on February 1?")
                 self.check("What do I prefer?")
                 self.assertNotIn("weather", self.engine.summary("user").evidence_ids)
+
+        self.load(row("literal", "I prefer snow."))
+        self.check("What did I prefer on February 1?", "snow", ["literal"])
+        self.check("What do I prefer?", "snow", ["literal"])
 
     def test_false_premise(self):
         self.load(row("run", "I run four kilometres before breakfast every weekday."),
@@ -92,6 +100,10 @@ class AdversarialTests(unittest.TestCase):
             self.assertNotIn(token, self.engine.summary("user").text)
             self.check(f"Who uses the locker at {token}?")
         self.check("What was my locker on February 1?")
+
+        self.load(*self.records[1:], row("public", "My locker is Maple."))
+        self.check("Remind me of my locker", "Maple", ["public"])
+        self.check("What was my locker on February 1?", "Maple", ["public"])
 
     def test_warm_summary_after_delete(self):
         self.load(row("tag", "My compass is Pine88."))
