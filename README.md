@@ -20,6 +20,34 @@ Expected output
 
 The example has three fictional records. Ravi describes Meera's hobby in the first. The second is off the record and the third is deleted. The checker prints only the permitted count.
 
+### Ask the engine
+
+The following command loads the fictional corpus, checks consent and returns one JSON response.
+
+```sh
+python -m chronis data/dataset.jsonl --ledger local/demo.sqlite --ask "What was my breakfast drink on March 25 as known April 10 at 08:47?"
+```
+
+With a fresh ledger the answer cites m026 for masala tea. At 08:46 the answer
+cites m001 and m019 for filter coffee. A date followed by a clock uses local
+time (UTC+05:30). Use 24-hour time with minutes or specify am or pm.
+“What is my breakfast drink?” uses the most recent permitted observation.
+“Which compass do I own?” and “Remind me of my compass” also work through
+the same answer path for a corpus containing that property.
+
+To test a permanent withdrawal on a **separate demo ledger**, run both lines.
+The first command records the withdrawal before importing any source. The
+second starts a new process. Both should return filter coffee.
+
+```sh
+python -m chronis data/dataset.jsonl --ledger local/withdrawal.sqlite --delete m026 --ask "What was my breakfast drink on March 25 as known April 11?"
+python -m chronis data/dataset.jsonl --ledger local/withdrawal.sqlite --ask "What was my morning beverage on March 25 as known April 11?"
+```
+
+See [the eight adversarial cases](reports/adversarial.md) for the first observed
+failures, fixes and reproducible checks. [Design decisions](decisions.md)
+covers the implementation, trade-offs and scaling plan.
+
 ## Compare retrieval signals
 
 Run `python -m chronis.compare_retrieval` to reproduce the [two full rankings](reports/retrieval_signals.md)
@@ -91,7 +119,9 @@ pass `year=` for a multi-year corpus. For precise instants, pass timezone-aware
 The [question parser](chronis/questions.py) separates the requested date from
 what was known then. [Change extraction](chronis/changes.py) handles date
 modifiers before or after an assertion, day-first and month-first dates,
-ISO dates, and property aliases. For example, “Starting 20 March, I replaced
+ISO dates, and property aliases. Each independent statement in one record can supply a claim.
+A trailing preference interval such as “I prefer oats from October 5 through
+October 9” ends at local midnight on October 10. For example, “Starting 20 March, I replaced
 coffee with masala tea at breakfast” and “I changed my morning beverage to
 masala tea as of 2026-03-20” identify the same change in a 2026 recording.
 
@@ -186,7 +216,11 @@ print(engine.trace("m1"))
 ```
 
 Reuse the same database path for every import of one corpus. Use a separate path
-for unrelated datasets. Each ingestion replaces the in-memory corpus. Only
+for unrelated datasets. Keep the database and its adjacent `.chronis-ledger`
+identity file together. A missing or swapped database with a surviving
+marker blocks startup. The CLI exits with code 3 and emits no answer.
+Back up both files together. Losing both files, reverting both to an older
+backup or changing the path can lose withdrawals. Each ingestion replaces the in-memory corpus. Only
 withdrawn IDs persist. In this version, deleted and off-record flags both
 permanently exclude that ID in the ledger. Deleting an unknown ID also blocks
 future import. Repeated deletion is safe.
@@ -368,7 +402,7 @@ python -m unittest discover -s tests -v
 ## Scope
 
 The English parser supports dated properties, comparisons and selected event
-sequences. Event extraction is rule-based and handles a bounded vocabulary
+sequences. The engine also handles current property questions. Event extraction is rule-based and handles a bounded vocabulary
 and set of sentence structures. Unfamiliar wording and overlapping episodes
 can cause abstentions or misinterpretations. The validator checks agreement
 with extracted source claims and constrained wording. It cannot prove the
