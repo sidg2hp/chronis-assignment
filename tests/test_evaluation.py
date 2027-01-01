@@ -96,11 +96,21 @@ class EvaluationTests(unittest.TestCase):
                 if q["category"] == "multi_hop":
                     self.assertGreaterEqual(len({self.records[k].session_id for k in gold}), 2)
 
-    def test_question_sheet_matches_frozen_suite(self):
-        sheet = (ROOT / "docs" / "evaluation.md").read_text(encoding="utf-8")
-        for q in self.items:
+    def test_published_answers_match_frozen_suite(self):
+        reports = ROOT / "reports"
+        sheet = (reports / "answers.md").read_text(encoding="utf-8")
+        answers = (reports / "answers.jsonl").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(answers), len(self.items))
+        for q, line in zip(self.items, answers, strict=True):
             with self.subTest(question=q["id"]):
-                sep = " or " if q["evidence_match"] == "any" else " + "
-                evidence = sep.join(q["expected_evidence_ids"]) or "None"
-                self.assertIn(f"| {q['id']} | {q['question']} | {q['recorded_through'][5:]} "
-                              f"| {evidence} | {q['expected_status']} | {q['rubric']} |", sheet)
+                answer = json.loads(line)
+                ids = answer["evidence_ids"]
+                gold = q["expected_evidence_ids"]
+                if q["evidence_match"] == "any":
+                    self.assertTrue(ids and set(ids) <= set(gold))
+                else:
+                    self.assertCountEqual(ids, gold)
+                self.assertEqual(answer["status"], q["expected_status"])
+                evidence = ", ".join(ids) or "—"
+                self.assertIn(f"| {q['id']} | Pass | {q['expected_status']} | "
+                              f"{evidence} | {answer['answer']} |", sheet)

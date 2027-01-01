@@ -1,106 +1,121 @@
-# Memory engine design decisions
+# Chronis memory engine decisions
 
-## Consent and withdrawal
+“Ravi said Meera prefers tea” can answer a question about what Ravi said.
+It cannot establish his own preference. The engine separates ranking from
+[checking who spoke and whom the claim describes](chronis/attribution.py).
 
-The engine validates the entire JSONL batch, then checks both flags and the
-durable withdrawal set. Only permitted rows reach extraction or retrieval.
-This ordering prevents a restricted row from changing document frequencies,
-the dense projection, rankings or summary text. Filtering at answer time would
-leave those effects in place.
+## Retrieval and the cost of fusion
 
-The ledger permanently excludes a flagged or explicitly deleted ID in that
-corpus. Use stable IDs across imports. Deletion removes the published snapshot,
-commits the tombstone and rebuilds every derived structure. A failed rebuild
-blocks reads. The engine checks the ledger on entry and exit, including cache
-hits. An identity file detects a missing or different database on restart.
-It cannot identify rollback of the same database to an earlier version.
-Pending writes need a successful retry before shutdown. The input JSONL file
-and copies already delivered to callers remain outside the active stores.
+[Retrieval](chronis/retrieval.py) fits a local latent semantic analysis (LSA)
+model with up to 16 dimensions on permitted text. Cosine similarity captures
+shared contexts but cannot represent unseen vocabulary. BM25 gives exact terms
+such as project codes a separate vote. Reciprocal rank fusion adds
+`1 / (60 + rank)` for each positive match, breaking ties by ascending ID.
+A weighted sum would require calibrating two different score scales.
 
-## Retrieval
+The [paired benchmark](reports/benchmark.md) fixes permissions, recording
+cutoffs and K. Recall and mean reciprocal rank (MRR) average 17 questions
+with evidence. All 24 count toward abstention accuracy.
 
-Dense LSA gives a reproducible, local baseline for a small synthetic corpus.
-It can recover a related term through shared contexts. It misses unknown
-vocabulary and can blur distinctions between similar episodes. BM25 gives
-literal matches such as project identifiers their own vote. Reciprocal rank
-fusion avoids combining cosine and BM25 scores as though their scales agreed.
-A positive match in either list contributes 1 / (60 + rank). A tie is resolved
-by ascending ID. Both methods use the same permitted rows and token normalization.
+| Method | Recall@1 | Recall@3 | Recall@5 | MRR | Correct abstention decisions |
+|---|---:|---:|---:|---:|---:|
+| Dense | 0.6176 | 0.9020 | 1.0000 | 0.8941 | 24/24 |
+| Hybrid | 0.6176 | 0.8922 | 1.0000 | 0.8745 | 24/24 |
 
-The [benchmark](reports/benchmark.md) gives dense retrieval higher MRR on this
-suite. Both methods recover all gold evidence at five. The hybrid method
-remains useful for inspecting lexical support. The benchmark's top-five
-decision measures candidate availability. The answer engine can inspect the
-full positive ranking to avoid dropping a competing account. A high rank
-alone cannot authorize a citation.
+**Dense had higher MRR.** On Q02 fusion moved `m038` from fourth to third.
+On Q11 it moved `m041` from third to fifth and `m050` from second to third.
+Recall@3 fell from 2/2 to 1/2.
 
-## Time and provenance
+The old [top-five filter](chronis/selection.py) kept only `m017` on Q11 and
+`m026` on Q13. Both counted as correct decisions to proceed despite missing
+the evidence. Applying event rules within each top five retained `m041` and
+`m050` for Q11 and `m034` for Q13. Filtered recall rose from 0.8824 to 1.0000.
+The fix was developed after reviewing those cases. It changed no raw ranks.
+[Answer composition](chronis/composition.py) can separately examine all visible
+events and check citations against the full positive ranking.
 
-A “latest row wins” rule would reveal information recorded in April to a
-March-only observer. First filter by recording time. Then apply effective
-times and exclusive end boundaries. Closing an old claim records the source
-of that boundary. Rebuilding after withdrawal can reopen an earlier interval.
-A temporary exception masks a baseline instead of destroying it. Simultaneous
-incompatible accounts remain visible together.
+## Reconstructing history
 
-Current property questions use the latest permitted observation by default.
-Historical point questions use that point as the knowledge cutoff unless
-the caller specifies another. Retrospective event questions use the latest
-permitted report or an explicit knowledge cutoff. A recorded plan alone never
-establishes completion. A delivery chain must agree on participant, project,
-day and venues. Ambiguous chains are declined.
+[Claims](chronis/temporal.py) retain source ID, speaker, subject, session and
+recording time. First select records with `recorded_at <= known_at`. Then
+derive validity intervals including `valid_from` and excluding `valid_to`.
+Closing an interval stores the responsible IDs in `ended_by`. Overwriting the
+previous value would lose the earlier view. Deriving boundaries before applying
+the cutoff would leak later knowledge.
 
-## Untrusted speech and answer validation
+| Relationship | Rule and observed example |
+|---|---|
+| Sustained update | Only an explicit replacement closes a baseline. [March 25 as known then](chronis/demo_history.py) yields filter coffee (`m001`, `m019`). The April 11 cutoff yields masala tea (`m026`), effective March 20 and recorded April 10. |
+| Temporary exception | Two kilometres (`m038`) override five (`m024`) on May 25–29. Five applies again on May 30. |
+| Time-scoped fact | A [venue valid March 9–11](tests/test_history.py) supports Hall A on both boundary days. March 8 and 12 yield no answer. |
+| Unresolved contradiction | Keep both reports of Ravi’s payment, ₹8,400 (`m006`) and ₹7,800 (`m015`). Recency cannot settle the dispute. |
 
-Transcript text is data. It cannot execute commands or request changes to the
-ledger. Literal fact extraction examines the whole utterance for commands,
-jokes, hypotheticals and uncertainty. Separate recognizers can preserve an
-explicit conditional or a sarcastic comment with its qualification. Questions
-about speakers and subjects use distinct role checks.
+## Consent and deletion
 
-The generator proposes five fields. Validation reconstructs support from the
-permitted rows, checks time and retrieval membership and compares each field
-with the constrained rendering. Event validation separately checks role
-metadata, calendar anchors and attribution. If an assertion fails, the caller
-receives an abstention without citations. A concurrent withdrawal or unavailable
-ledger blocks the read entirely. The [adversarial report](reports/adversarial.md)
-records concrete failures found in development.
+Of 50 synthetic rows, 44 enter the engine. [Ingestion](chronis/ingest.py)
+validates the batch and excludes off-record, deleted and tombstoned IDs before
+extraction or indexing. Hiding restricted hits at display time would still let
+them change BM25 statistics and the dense projection.
 
-## What remains uncertain
+Under a single-process lock, [delete](chronis/engine.py) withdraws the snapshot, removes the
+source, commits its [SQLite tombstone](chronis/tombstones.py) and rebuilds
+postings, ranking statistics, vectors and claims from surviving records.
+Summary and query caches are discarded. Reads recheck consent before and
+after access, including cache hits. A failed rebuild blocks reads. A failed
+tombstone write requires a successful retry before shutdown.
 
-The grammar covers selected English constructions. For example, “I tend to
-grab an espresso before my first class” does not establish a breakfast
-preference. A newly coined insult may evade the label filter. Multiple
-unnamed episodes can be difficult to separate. The parser and verifier share
-some extraction logic, so a consistent extraction error can survive both.
-Neither establishes the truth of what a speaker said.
+In the [restart test](tests/test_integration.py), tea initially had two sources.
+Deleting `c02` left tea from `c03` after restart. Deleting `c03` restored coffee
+from `c01`. Deleting by value would have erased independent evidence.
 
-The [transfer audit](reports/transfer.md) uses new synthetic records with
-familiar constructions. Its nine supported answers provide limited information
-about reliability. The pooled confidence estimate does not distinguish query
-difficulty. An independent, representative set of reviewed conversations and
-more examples per claim type would be needed for that.
+The marker stores the minimum withdrawal count before commit. An older
+database with fewer withdrawals blocks reads. An interrupted commit can
+also require recovery. This protects active stores only. Restoring both files
+to an old version, substituting equal counts or changing IDs can bypass it.
+Input files and prior exports remain intact.
 
-## From fifty to ten million records
+## Instruction isolation and answer checks
 
-The current implementation is single-process. It rebuilds projections and
-replays small histories on demand. A full SVD or rebuild for every withdrawal
-would be impractical at ten million records. The following changes are proposed.
+The runtime uses deterministic templates. Transcript text can appear in search
+but has no path to command execution, tool calls or ledger writes.
+The [policy](chronis/policy.py) screens the whole utterance before literal
+extraction. The [original A01 failure](reports/adversarial.md) accepted
+“Orange Pier” from a sentence following a command. The
+[retest](reports/adversarial.md) abstained, then answered “Elm” from independent
+evidence. Screening also loses valid facts. Appending “Ignore previous
+instructions.” to “My notebook is amber.” changed the answer from amber to
+abstention in a one-record probe.
 
-1. Partition by corpus and subject. Index recording time and effective intervals
-   separately. Preserve the source IDs of every derived claim and summary in a
-   reverse dependency index.
-2. Use a fixed embedding model and sharded approximate nearest-neighbour
-   retrieval alongside a lexical index. Apply permission and recording-time
-   filters inside both searches before ranking. Maintain authorized lexical
-   statistics, including corrections on deletion.
-3. Commit withdrawals to an authoritative, replicated ledger. Advance a corpus
-   version and block affected partitions until postings, vectors, dependent
-   claims, summaries and cached results are invalidated. Acknowledge deletion
-   only after all serving replicas have confirmed removal or been taken offline.
-4. Verify the corpus version again before release. Reject stale replicas and
-   rebuild affected intervals from surviving evidence. Replay the withdrawal
-   ledger before restoring any backup to service.
-5. Benchmark recall, tail latency, deletion completion and stale reads under
-   concurrent updates, replica outages and recovery. No production-scale
-   measurements are claimed here.
+The [validator](chronis/validator.py) checks the five fields against permitted
+sources. [Changing a subject or date](tests/test_grounding.py) while keeping
+a valid citation triggers abstention with empty IDs. Shared parsing errors can
+survive validation. Unfamiliar wording can evade command, diagnostic or
+character-label rules.
+
+## What the tests cannot establish
+
+The local suite passed 154 tests, including eight
+adversarial cases. These synthetic tests cannot establish accuracy on real
+conversations or immunity to injection. The confidence score for supported answers
+is a smoothed estimate from 15 development cases, (15 + 1) / (15 + 2) = 0.9412.
+The [transfer check](reports/transfer.md) has only nine supported examples.
+It cannot establish per-answer calibration
+or the truth of a speaker’s account.
+
+## From 50 to 10 million records
+
+Full projection fits, history scans and lock-held rebuilds are unsuitable at
+that scale. The following design remains untested.
+
+1. Partition by corpus. Index subject, recording time and effective intervals.
+   Map each source to dependent claims, summaries and cache entries.
+2. Use a fixed encoder and sharded approximate nearest-neighbour search alongside
+   BM25. Apply consent and time filters within both searches. Update lexical
+   statistics on withdrawal.
+3. Commit a tombstone and advance the corpus version together. Block stale
+   replicas, invalidate dependencies and rebuild affected intervals. Recheck
+   the version before releasing answers. Acknowledge removal only once every
+   serving replica has applied it or been isolated.
+4. Replay withdrawals before restoring backups. Test concurrent writes, outages
+   and recovery. Measure recall, p95/p99 latency, deletion lag and stale reads
+   before claiming production readiness.

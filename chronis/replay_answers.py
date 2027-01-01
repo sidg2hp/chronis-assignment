@@ -53,7 +53,7 @@ def report(rows: list[dict]) -> str:
         f"and {totals['insufficient_evidence']} abstentions.",
         "",
         "Run `python -m chronis.replay_answers` from the repository root. "
-        "The [frozen questions](../docs/evaluation.md) and [JSON responses](answers.jsonl) "
+        "The [frozen questions](../data/evaluation.jsonl) and [JSON responses](answers.jsonl) "
         "use the same order. Every JSON line contains only the five response fields.",
         "",
         "The engine sees the question and the permitted snapshot through the local day. "

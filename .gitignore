@@ -1,31 +1,91 @@
-# Only synthetic fixtures belong in the repository.
+# Private inputs and runtime state. Only the reviewed synthetic JSONL belongs in Git.
 /private/
 /local/
+/recordings/
+/transcripts/
+/uploads/
+/scratch/
 /data/*
+*.jsonl
 !/data/dataset.jsonl
 !/data/evaluation.jsonl
-!/data/ground_truth.json
+!/examples/consent.jsonl
+
+# Consent ledgers, journals, local logs and secrets
 *.db
 *.db-*
 *.sqlite*
 *.chronis-ledger
 *.log
-*.docx
-*.pdf
 .env
 .env.*
 !.env.example
 *.pem
 *.key
+*.p12
+*.pfx
+credentials.json
+secrets.json
 
-# Python and editor state
+# Submission copies, the confidential brief and walkthrough recordings
+/deliverables/
+*.zip
+*.tar.gz
+*.docx
+*.pdf
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.wav
+*.mp3
+*.m4a
+
+# Python environments, caches, coverage and build output
 .venv/
+venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.tox/
+.nox/
 .coverage
+.coverage.*
+coverage.xml
+htmlcov/
 *.egg-info/
 dist/
 build/
+
+# Local editor and OS files
 .vscode/
 .idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local supporting material and test output
+/docs/
+/logs/
+/rehearsal/
+/submission/
+/exports/
+/reports/*
+!/reports/adversarial.md
+!/reports/answers.md
+!/reports/answers.jsonl
+!/reports/benchmark.md
+!/reports/benchmark.jsonl
+!/reports/retrieval_signals.md
+!/reports/transfer.md
+*.txt
+!requirements.txt
+*usage*log*.md
+*walkthrough*.md
+*prompts*.md

@@ -69,7 +69,7 @@ def report(rows: list[dict]) -> str:
     lines = [
         "# Frozen retrieval benchmark v1", "",
         "Run `python -m chronis.evaluation` to regenerate this table and "
-        "[per-question results](benchmark.jsonl). See the [frozen protocol](../docs/evaluation.md).",
+        "[per-question results](benchmark.jsonl). See the [frozen protocol](../design.md#evaluation-protocol).",
         "",
         "Each pair shares a snapshot fitted only on permitted records through the local day "
         "(UTC+05:30). The dense baseline orders positive LSA cosine scores. Hybrid fuses "
