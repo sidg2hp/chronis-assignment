@@ -20,7 +20,63 @@ Expected output
 
 The example has three fictional records. Ravi describes Meera's hobby in the first. The second is off the record and the third is deleted. The checker prints only the permitted count.
 
-### Ask the engine
+### Run ingest, ask and delete together
+
+Each action takes one argument. Actions run left to right on the same engine.
+Use a separate ledger for each corpus. This example permanently revokes
+`m026` in the example ledger, so use a fresh path for the first run.
+
+```sh
+python -m chronis --ledger local/session.sqlite --trace ingest data/dataset.jsonl ask "What is my breakfast drink?" ask "What is my breakfast drink?" delete m026 ask "What is my breakfast drink?"
+python -m chronis --ledger local/session.sqlite ask "What is my morning beverage?"
+```
+
+Each action produces one JSON line on stdout. Ingest returns the permitted
+count, ask returns exactly five fields, and delete acknowledges the withdrawal.
+The optional `--trace` flag writes only cache status to stderr. To run each
+action separately, use the same `--ledger` path in each command.
+
+- `ingest FILE` replaces the current snapshot with a complete validated file.
+  A successful ingest links the absolute source path to the ledger. The CLI
+  stores no transcript copy in SQLite. The original file stays unchanged.
+- `ask QUESTION` reopens the linked file on the first query in a new process.
+  The file must remain readable. Changes to the file are visible on reimport.
+  The engine revalidates the file and applies existing withdrawals before indexing.
+- `delete ID` persists a tombstone even if the input file is unavailable.
+  Rebuilding discards both cached summaries and the last retrieval ranking.
+  Earlier actions stay committed if a later action fails.
+
+### Reproduce the coffee-to-tea transition
+
+Run the [two-record demo](chronis/demo_update.py) for a controlled trace.
+The larger corpus above has additional supporting records, so removing one
+source there need not change the current value.
+
+```sh
+python -m chronis.demo_update
+python -m pytest -q tests/test_integration.py
+```
+
+| Step | Value | Evidence | Ranking cache |
+|---|---|---|---|
+| Initial ingest | coffee | c01 | miss |
+| Ingest updated snapshot | tea | c02 | miss |
+| Repeat question | tea | c02 | hit |
+| Delete c02 and ask again | coffee | c01 | miss |
+| Restart and paraphrase | coffee | c01 | miss |
+
+The update was the only reason the coffee claim had an end date. Deleting
+it reopened that claim. The unchanged source still contains both records at
+restart. Only c01 survives ingestion. The [integration tests](tests/test_integration.py)
+use a fresh temporary directory per test and also check that withdrawing both
+sources produces an abstention.
+
+The in-memory cache holds one query fingerprint and its ranked IDs for a
+current property. A hit skips ranking. The engine still resolves the property,
+replays the sources and checks the proposed answer and ledger. Dated queries
+bypass this cache. No cache crosses an ingest, rebuild or process boundary.
+
+### One-shot file mode
 
 The following command loads the fictional corpus, checks consent and returns one JSON response.
 
@@ -220,8 +276,10 @@ for unrelated datasets. Keep the database and its adjacent `.chronis-ledger`
 identity file together. A missing or swapped database with a surviving
 marker blocks startup. The CLI exits with code 3 and emits no answer.
 Back up both files together. Losing both files, reverting both to an older
-backup or changing the path can lose withdrawals. Each ingestion replaces the in-memory corpus. Only
-withdrawn IDs persist. In this version, deleted and off-record flags both
+backup or changing the path can lose withdrawals. Each ingestion replaces the
+in-memory corpus. The ledger retains its identity, withdrawn IDs and the
+source path when linked by `ingest FILE`. The one-shot file mode does not
+change this link. Deleted and off-record flags both
 permanently exclude that ID in the ledger. Deleting an unknown ID also blocks
 future import. Repeated deletion is safe.
 
