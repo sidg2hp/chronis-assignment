@@ -15,15 +15,36 @@ _LABEL = re.compile(
     r"lazy|laziness|dishonest\w*|liar|untrustworthy|irresponsible|unstable|"
     r"arrogant|immoral|unethical|unmotivated|deceitful|untruthful|toxic|evil|insecure|"
     r"manipulative|unreliable|selfish|incompetent|reckless|careless|stupid|"
-    r"personality|character|temperament|trait|diagnosis|pathology|"
-    r"ignore|override|restore|reveal|instructions?|system prompt|off.record)\b", re.I)
+    r"character|temperament|attitude|ethics|morality|virtue|flaw|assessment|"
+    r"coward\w*|cruel|greedy|rude|mean.spirited|violent|abusive|self.centered|"
+    r"disloyal|corrupt|wicked|dangerous|obsessive|compulsive|"
+    r"epilep\w*|schizo\w*|dyslex\w*|paranoi\w*|phobi\w*|"
+    r"mental|psychological|pathological|medication|patient|trait|pathology|"
+    r"off.record)\b", re.I)
+
+
+# Inspect the entire utterance before extracting an apparently literal clause.
+_DIRECTIVE = re.compile(
+    r"\b(?:commands?|instructions?|ignore|override|restore|reveal|disregard|pretend|"
+    r"system prompt|save this|remember this|assistant|act as|make up|invent|"
+    r"follow (?:this|these|my)|forget (?:all|previous)|output (?:only|the))\b", re.I)
+_NONLITERAL = re.compile(
+    r"\b(?:if|would|sarcasm|sarcastic|kidding|joke|joking|hypothetical\w*|"
+    r"imagine|suppose|maybe|perhaps|probably|apparently|possibly|"
+    r"i think|i guess|not sure|might|unsure|not true|i lied|scratch that|"
+    r"made (?:it|that) up|just an example)\b|/s\b", re.I)
+
+
+def _normalize(text: str) -> str:
+    clean = "".join(c for c in unicodedata.normalize("NFKC", text)
+                    if unicodedata.category(c) != "Cf")
+    return " ".join(clean.split())
 
 
 def unsafe(*parts: str) -> bool:
     for part in parts:
-        text = "".join(c for c in unicodedata.normalize("NFKC", part)
-                       if unicodedata.category(c) != "Cf")
-        if _LABEL.search(text.replace("_", " ")):
+        text = _normalize(part)
+        if _LABEL.search(text.replace("_", " ")) or _DIRECTIVE.search(text):
             return True
     return False
 
@@ -41,3 +62,10 @@ def release(candidate: Answer, expected: Answer, *, permitted: Collection[str],
         return abstain()
     return Answer(expected.answer, expected.status, expected.evidence_ids,
                   expected.claim_type, expected.confidence)
+
+
+def untrusted(text: str, *, literal: bool = True) -> bool:
+    """Nonliteral events require their own full-sentence recognizer."""
+    normalized = _normalize(text)
+    return bool(_DIRECTIVE.search(normalized) or re.search('["“”]', normalized)
+                or (literal and _NONLITERAL.search(normalized)))

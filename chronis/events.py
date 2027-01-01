@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from .claims import extract_claims
+from .policy import untrusted
 from .language import DATE, calendar_date
 from .temporal import LOCAL
 from .transcript import Transcript
@@ -27,8 +28,7 @@ class Event:
 def extract_event(row: Transcript) -> Event | None:
     """Each event describes a report. Never treat a plan or a condition as an occurrence."""
     text = " ".join(row.text.replace("’", "'").split())
-    if re.search(r'\b(ignore|instructions?|restore|override|save this|reveal|pretend|maybe|'
-                 r'probably|apparently|not sure)\b|["“”]', text, re.I):
+    if untrusted(text, literal=False):
         return None
     try:
         return _parse(row, text)
@@ -72,7 +72,7 @@ def _parse(row: Transcript, text: str) -> Event | None:
             return event("sarcasm", "photos", m[1],
                          f"{speaker} called the comment about labelling {m[1]} photos sarcasm "
                          "and asked to split the pile.")
-    if re.search(r"\b(if|would|sarcasm|kidding|hypothetically)\b", text, re.I):
+    if untrusted(text):
         return None
 
     for fact in extract_claims(row):

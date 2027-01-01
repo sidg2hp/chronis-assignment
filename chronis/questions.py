@@ -105,3 +105,26 @@ def interpret(question: str, *, year: int | None, valid_at: datetime | None = No
         return None
     return Question(*target, valid, known or valid, bool(_EFFECT.search(text)),
                     bool(re.search(r"\b(?:switch|switched|changed|change)\b", text)))
+
+
+def current_question(question: str, at: datetime | None) -> Question | None:
+    """Use the last available observation unless a caller supplies a snapshot time."""
+    if at is None:
+        return None
+    text = " ".join(question.casefold().replace("’", "'").split()).rstrip("?")
+    if _REFUSE.search(text) or DATES.search(text) or re.search(r"\b(and|or|when|before|after)\b", text):
+        return None
+    text = re.sub(r" (?:right now|now|currently|today)$", "", text)
+    if text in {"what do i prefer", "what do i like"}:
+        return Question("user", "preference", at, at)
+    if re.fullmatch(r"what do i (?:drink|have) (?:at|for|with) breakfast", text):
+        return Question("user", "breakfast drink", at, at)
+    owned = re.fullmatch(r"which ([\w -]+) do i own", text)
+    if owned:
+        return Question("user", property_name(owned[1]), at, at)
+    direct = re.fullmatch(r"(?:what(?:'s| is)|which is|tell me|remind me of) "
+                          r"(my|[\w-]+'s) (?:current |latest )?([\w -]+)", text)
+    if direct:
+        owner = "user" if direct[1] == "my" else direct[1][:-2]
+        return Question(owner, property_name(direct[2]), at, at)
+    return None

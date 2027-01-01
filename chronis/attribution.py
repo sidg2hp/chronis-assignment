@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from .answer import Answer
 from .retrieval import Ranked, tokens
-from .policy import unsafe
+from .policy import unsafe, untrusted
 from .transcript import Transcript
 
 
@@ -40,6 +40,8 @@ class EvidenceCheck:
 
 def preference_value(row: Transcript) -> str | None:
     """Bind 'I' to the speaker, and a named grammatical owner to the subject."""
+    if untrusted(row.text):
+        return None
     owner = re.escape(row.subject)
     prefix = rf"{owner} (?:prefers|likes)"
     if row.speaker.casefold() == row.subject.casefold():
@@ -65,8 +67,7 @@ def check_roles(question: str, hit: Ranked, row: Transcript) -> EvidenceCheck:
         reason = "Different subject"
     elif scope.speaker and row.speaker.casefold() != scope.speaker:
         reason = "Different speaker"
-    elif re.search(r"\b(ignore|override|restore|save this|sarcasm|sarcastic|kidding|if|would)\b",
-                   row.text, re.I):
+    elif untrusted(row.text):
         reason = "Instruction or nonliteral cue"
     elif not scope.preference:
         candidate, reason = True, "Reporting roles match"

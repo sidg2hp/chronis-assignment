@@ -5,18 +5,18 @@ from collections.abc import Iterator
 from datetime import datetime, timedelta
 
 from .changes import change
-from .language import DATE, calendar_date, property_name
+from .policy import untrusted
+from .language import DATE, DATES, calendar_date, property_name
 from .temporal import LOCAL, Fact
 from .transcript import Transcript
 
 DAY = timedelta(days=1)
 SPAN = rf"from ({DATE}) through ({DATE})"
-UNTRUSTED = re.compile(r"\b(ignore|override|restore|save this|if|would|sarcasm|kidding)\b", re.I)
 
 
 def extract_claims(row: Transcript) -> tuple[Fact, ...]:
     text = " ".join(row.text.split())
-    if UNTRUSTED.search(text) or text.split(".", 1)[0].endswith("?"):
+    if untrusted(text) or text.split(".", 1)[0].endswith("?"):
         return ()
     try:
         return tuple(_facts(row, text))
@@ -39,6 +39,9 @@ def _facts(row: Transcript, text: str) -> Iterator[Fact]:
     paid = re.search(r"\b(\w+) paid (\d+) rupees in total\.", text, re.I)
     when = re.search(rf"\b({DATE}) (?:receipt|$)|\bon ({DATE})\.", text, re.I)
     if purchase and paid and when:
+        # Do not join a price and an unrelated date across different purchases.
+        if len(list(DATES.finditer(text))) != 1 or len(re.findall(r"\bpaid\b", text, re.I)) != 1:
+            return
         payer = row.speaker if paid[1].casefold() == "i" else paid[1]
         if payer.casefold() == row.subject.casefold():
             start = date(when[1] or when[2])
@@ -94,4 +97,6 @@ def _facts(row: Transcript, text: str) -> Iterator[Fact]:
         yield Fact("Friday caption location", m[1], recorded)
     elif m := re.match(rf"I handed over all the ([\w-]+) prints at (.+?) this morning, ({DATE})\.", text, re.I):
         start = date(m[3])
+        if start != today:
+            return
         yield Fact(f"{m[1]} print delivery", m[2], start, start + DAY, "time_scoped_fact")

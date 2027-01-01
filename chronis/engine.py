@@ -17,7 +17,7 @@ from .policy import abstain, release, unsafe
 from .validator import verify_sources
 from .historical import HistoricalResult, investigate, lookup
 from .indexes import Extractor, Indexes, Summary
-from .questions import Question, interpret
+from .questions import Question, current_question, interpret
 from .retrieval import Encoder, Ranked, fuse, ordered, terms, tokens
 from .ingest import prepare_batch
 from .selection import Selection, select
@@ -146,6 +146,7 @@ class MemoryEngine:
             request = interpret(query, year=self._calendar_year())
             records = self._records
             temporal_sources = None
+            request = request or current_question(query, index.snapshot_at)
             if request is not None:
                 if index.snapshot_at is not None and request.known_at < index.snapshot_at:
                     records = {k: r for k, r in records.items() if r.timestamp <= request.known_at}
@@ -256,6 +257,8 @@ class MemoryEngine:
             if year is None:
                 year = self._calendar_year()
             request = interpret(question, year=year, valid_at=valid_at, known_at=known_at)
+            if request is None and valid_at is None:
+                request = current_question(question, known_at or index.snapshot_at)
             if request is not None:
                 result = investigate(index, self._records, question, request, candidate)
                 if result.state is not None or request.predicate not in {
