@@ -62,7 +62,7 @@ def report(rows: list[dict]) -> str:
         "",
         "Each pair shares a snapshot fitted only on permitted records through the local day "
         "(UTC+05:30). The dense baseline orders positive LSA cosine scores. Hybrid fuses "
-        "positive LSA and BM25 ranks with RRF (60). Both normalize running verb forms and conditional cues in queries and documents.",
+        "positive LSA and BM25 ranks with RRF (60). Both normalize verb forms, event terms and conditional cues in queries and documents.",
         "",
         "| Ranking | Recall@1 | Recall@3 | Recall@5 | MRR | Abstention accuracy |",
         "|---|---:|---:|---:|---:|---:|",

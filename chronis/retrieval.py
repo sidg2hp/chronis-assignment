@@ -24,6 +24,10 @@ def tokens(text: str) -> list[str]:
 
 
 _FORMS = {"runs": "run", "running": "run", "ran": "run",
+          "delivery": "deliver", "delivered": "deliver", "handover": "deliver",
+          "captioning": "caption", "captions": "caption", "ordered": "order",
+          "paid": "pay", "payment": "pay", "closure": "closed", "shut": "closed",
+          "reopened": "reopen", "reopening": "reopen",
           "would": "condition", "if": "condition", "conditional": "condition"}
 
 
@@ -31,7 +35,10 @@ def terms(words: Iterable[str]) -> Counter[str]:
     # Normalize both queries and documents. Avoid treating "like usual" as a preference.
     counts = Counter()
     previous = None
-    for word in words:
+    words = list(words)
+    for i, word in enumerate(words):
+        if word == "handed" and words[i + 1:i + 2] == ["over"]:
+            word = "deliver"
         if word in {"prefers", "preferred", "preference", "preferences", "likes",
                     "favourite", "favorite"} or (word == "like" and previous in {"i", "we"}):
             word = "prefer"

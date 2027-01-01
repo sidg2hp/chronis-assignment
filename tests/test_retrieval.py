@@ -109,3 +109,16 @@ class RankingTests(unittest.TestCase):
             self.assertEqual(result.eligible, ("m005",))
         for result in self.engine.evaluate_query("Why did I quit running in April?").values():
             self.assertTrue(result.abstain)
+
+    def test_action_synonyms_apply_to_both_signals_without_changing_source_text(self):
+        for statement, query in (("I handed over the package.", "handover"),
+                                 ("I paid yesterday.", "payment"),
+                                 ("I do captioning.", "captions")):
+            with self.subTest(query=query):
+                self.engine.ingest([json.dumps(dict(
+                    id="a", timestamp="2026-01-01T00:00:00Z", speaker="Jo", subject="Jo",
+                    text=statement, is_deleted=False, off_record=False, session_id="s"))])
+                hit, = self.engine.compare(query)
+                self.assertGreater(hit.cosine, 0)
+                self.assertGreater(hit.bm25, 0)
+                self.assertEqual(self.engine.search(query), ())

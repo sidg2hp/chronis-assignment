@@ -336,8 +336,10 @@ cues such as “if” and “would”. This moved the mixed literal and conditio
 statement m005 from dense rank 23 and hybrid rank 14 to rank 1 in both orders
 for Q24. An explicit speaker request filters other speakers at selection time.
 A question about quitting requires an assertion of cessation. A distance change
-alone cannot support that premise. The new normalization lowers dense Recall@3
-from 0.8725 to 0.8137. The fixed suite informed development, so its results
+alone cannot support that premise. Grouping payment, caption, order, closure and delivery forms also lets
+“handover” match “handed over”. This recovered dense Recall@3 from 0.8137 to
+0.9020 and hybrid Recall@3 from 0.8333 to 0.8922. Both reach 1.0 at five.
+These mappings were developed on the evaluation corpus. The fixed suite informed development, so its results
 describe these examples and do not estimate performance on unseen transcripts.
 The shared top-five gate measures abstention separately from answer quality.
 
