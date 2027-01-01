@@ -8,6 +8,7 @@
 *.db
 *.db-*
 *.sqlite*
+*.chronis-ledger
 *.log
 *.docx
 *.pdf

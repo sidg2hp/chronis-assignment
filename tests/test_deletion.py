@@ -218,3 +218,23 @@ class DeletionTests(unittest.TestCase):
             if reader.ident is not None:
                 reader.join(5)
         self.assertEqual(observed, [("keep",)])
+
+    def test_missing_or_replaced_database_cannot_reset_consent_on_restart(self):
+        self.engine.ingest(BATCH)
+        self.engine.delete("target")
+        backup = self.path.with_name("backup.sqlite")
+        self.path.rename(backup)
+        with self.assertRaises(MemoryUnavailable):
+            MemoryEngine(self.path)
+        self.assertFalse(self.path.exists())
+        other = self.path.with_name("other.sqlite")
+        MemoryEngine(other)
+        other.rename(self.path)
+        with self.assertRaises(MemoryUnavailable):
+            MemoryEngine(self.path)
+        with self.assertRaises(MemoryUnavailable):
+            self.engine.rebuild()
+        backup.replace(self.path)
+        restored = MemoryEngine(self.path)
+        self.assertEqual(restored.ingest(BATCH), 1)
+        self.assertFalse(any(restored.trace("target").values()))

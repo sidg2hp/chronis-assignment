@@ -34,7 +34,10 @@ class MemoryUnavailable(RuntimeError):
 class MemoryEngine:
     def __init__(self, db_path: str | Path, *, embed: Encoder | None = None,
                  extract: Extractor = extract_claims):
-        self._ledger = Tombstones(db_path)
+        try:
+            self._ledger = Tombstones(db_path)
+        except (OSError, sqlite3.Error, UnicodeError):
+            raise MemoryUnavailable("Cannot verify consent ledger identity") from None
         self._lock = Lock()
         self._embed = embed
         self._extract = extract

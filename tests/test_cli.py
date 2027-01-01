@@ -28,3 +28,29 @@ class CommandTests(unittest.TestCase):
     def test_invalid_files_fail_without_displaying_data(self):
         self.assertEqual(self.run_check(b'secret'), (1, '', 'Invalid transcript on line 1\n'))
         self.assertEqual(self.run_check(b'\xff'), (2, '', 'Cannot read input as UTF-8.\n'))
+
+    def test_live_queries_reuse_deletions_and_fail_closed_on_lost_ledger(self):
+        import json
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "test.jsonl"
+            ledger = Path(folder) / "live.sqlite"
+            source.write_text(json.dumps(dict(
+                id="x", timestamp="2026-01-01T10:00:00Z", speaker="user", subject="user",
+                text="My notebook is indigo.", session_id="first", is_deleted=False,
+                off_record=False)), encoding="utf-8")
+
+            def run(*more):
+                stdout = io.StringIO()
+                with redirect_stdout(stdout), redirect_stderr(io.StringIO()):
+                    code = main([str(source), "--ledger", str(ledger),
+                                 "--ask", "What is my notebook?", *more])
+                return code, stdout.getvalue()
+
+            self.assertEqual(json.loads(run()[1])["answer"], "indigo")
+            for args in (("--delete", "x"), ()):
+                code, data = run(*args)
+                self.assertEqual(code, 0)
+                self.assertEqual(json.loads(data)["status"], "insufficient_evidence")
+                self.assertNotIn("indigo", data)
+            ledger.unlink()
+            self.assertEqual(run(), (3, ""))
