@@ -20,3 +20,18 @@ class AnswerReplayTests(unittest.TestCase):
             self.assertEqual(set(answer), {"answer", "status", "evidence_ids", "claim_type", "confidence"})
             if answer["status"] == "insufficient_evidence":
                 self.assertEqual((answer["evidence_ids"], answer["confidence"]), ([], 0.0))
+
+    def test_transfer_covers_every_status_and_recomputes_the_supported_score(self):
+        from chronis.audit import audit, transfer
+        from chronis.confidence import smoothed_precision
+        self.assertEqual(smoothed_precision(0, 0), 0.5)
+        self.assertEqual(smoothed_precision(2, 3), 0.6)
+        with self.assertRaises(ValueError):
+            smoothed_precision(5, 4)
+        results = transfer()
+        self.assertEqual(len(results), 18)
+        self.assertEqual({answer.status for _, answer, _ in results},
+                         {"supported", "uncertain", "insufficient_evidence", "contradiction"})
+        table, passed = audit()
+        self.assertTrue(passed, table)
+        self.assertEqual(table, (ROOT / "reports/transfer.md").read_text(encoding="utf-8"))

@@ -1,10 +1,10 @@
 # Answer replay
 
-**24 of 24** responses matched the expected status and evidence rule. The engine returned 15 supported answers, 2 contradictions, 0 uncertain responses and 7 abstentions.
+**24 of 24** responses passed the status, evidence and wording checks. The engine returned 15 supported answers, 2 contradictions, 0 uncertain responses and 7 abstentions.
 
 Run `python -m chronis.replay_answers` from the repository root. The [frozen questions](../docs/evaluation.md) and [JSON responses](answers.jsonl) use the same order. Every JSON line contains only the five response fields.
 
-The engine sees the question and the permitted snapshot through the local day. Scoring checks the schema, status, complete evidence sets (alternatives in Q05) and inclusion of citations in eligible retrieval results. The wording below is provided for human review. These are development cases, and the checks cannot establish semantic accuracy on unseen questions.
+The engine sees the question and the permitted snapshot through the local day. Scoring checks the schema, status, complete evidence sets (alternatives in Q05) and inclusion of citations in eligible retrieval results. Required phrases are checked against a [separate rubric](../tests/fixtures/answer_checks.json). The wording below is provided for human review. These are development cases, and the checks cannot establish semantic accuracy on unseen questions.
 
 | ID | Check | Status | Evidence | Generated answer |
 |---|---|---|---|---|

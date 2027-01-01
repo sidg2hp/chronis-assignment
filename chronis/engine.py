@@ -9,6 +9,7 @@ from pathlib import Path
 from threading import Lock
 
 from .answer import Answer
+from .confidence import SUPPORTED
 from .attribution import EvidenceCheck, Scope, answer_preference, check_roles, preference_value
 from .claims import extract_claims
 from .consent import is_permitted
@@ -198,9 +199,9 @@ class MemoryEngine:
                 if answer.status == "supported":
                     c = state.active[0]
                     reply = Answer(f"{c.subject} prefers {answer.answer}.",
-                                   "supported", answer.evidence_ids, "self_report", 1.0)
+                                   "supported", answer.evidence_ids, "self_report", SUPPORTED)
                     expected = Answer(f"{c.subject} prefers {c.value}.", "supported",
-                                      [r.source_id for r in state.active], "self_report", 1.0)
+                                      [r.source_id for r in state.active], "self_report", SUPPORTED)
                 else:
                     reply, expected = answer, state.answer()
                 return release(reply, expected, permitted=records, retrieved=retrieved)
@@ -217,7 +218,7 @@ class MemoryEngine:
             return abstain()
         prefix = "" if row.subject == row.speaker else f"{row.speaker} reported that "
         expected = Answer(f"{prefix}{row.subject} prefers {value}.", "supported", [row.id],
-                          "attributed_report" if prefix else "self_report", 1.0)
+                          "attributed_report" if prefix else "self_report", SUPPORTED)
         return release(candidate, expected, permitted=records,
                        retrieved={h.record_id for h in hits if h.rrf > 0})
 
@@ -305,12 +306,12 @@ class MemoryEngine:
                          and self._records[c.source_id].speaker == "user"]
                 if len({c.value for c in facts}) == 1:
                     sources = list(dict.fromkeys(c.source_id for c in facts))
-                    reply = Answer(facts[0].value, "supported", sources, "self_report", 1.0)
+                    reply = Answer(facts[0].value, "supported", sources, "self_report", SUPPORTED)
                     state = resolve(index.claims["user"], predicate, index.snapshot_at)
                     if not verify_sources(state, self._records, "user", predicate):
                         return abstain()
                     expected = Answer(state.active[0].value, "supported",
-                                      [c.source_id for c in state.active], "self_report", 1.0)
+                                      [c.source_id for c in state.active], "self_report", SUPPORTED)
                     return release(reply, expected, permitted=self._records, retrieved=eligible)
             return Answer("Insufficient evidence.", "insufficient_evidence", [], "unknown", 0.0)
 

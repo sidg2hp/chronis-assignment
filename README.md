@@ -141,8 +141,8 @@ for claim in revised.history:
 - Incompatible active accounts of the same property produce an
   `unresolved_contradiction` with both sources. The individual records retain
   their original types. The relationship depends on which accounts were known.
-  Confidence represents agreement on a single extracted value, with zero for
-  missing or conflicting evidence. It is uncalibrated.
+  The score is zero when no single value can be selected due to missing or
+  conflicting evidence.
 - `history` preserves the visible source chain. Only `active` supplies answer IDs.
   A deletion rebuilds the permitted claims and invalidates cached summaries.
   The latest summary uses the last permitted recording as its reference time.
@@ -246,7 +246,7 @@ The [transcript parser](chronis/transcript.py) accepts exactly those eight field
 Run `python -m chronis.replay_answers` to execute [all 24 questions](reports/answers.md)
 and write the [five-field responses](reports/answers.jsonl). Only the question
 and recording cutoff enter the engine. The replay checks status, evidence
-membership and schema. Use the generated answers and frozen rubrics for wording review.
+membership, schema and required wording. Use the generated answers and frozen rubrics for wording review.
 
 ```json
 {
@@ -254,7 +254,7 @@ membership and schema. Use the generated answers and frozen rubrics for wording 
   "status": "supported",
   "evidence_ids": ["m005"],
   "claim_type": "conditional",
-  "confidence": 1.0
+  "confidence": 0.9411764705882353
 }
 ```
 
@@ -270,11 +270,19 @@ no evidence that Aisha lived near the lake or actually joined the runs.
 | `contradiction` | Incompatible reports refer to the same event and no source resolves them. | The same purchase has totals of 8,400 and 7,800 rupees. Keep both accounts. |
 | `insufficient_evidence` | A required fact, date, role or link is missing, unsafe, withdrawn or ambiguous. Return no citations. | An increase in running distance cannot establish why someone quit. |
 
-Confidence describes single-value support. The scores are uncalibrated.
-It is 1.0 for supported renderings, 0.5 for an explicitly bounded pair of
-possibilities and 0.0 for an unresolved conflict or abstention. The frozen
-suite has no uncertain cases. [Additional tests](tests/test_grounding.py)
-exercise alternatives, a vague recollection, missing links and tampered responses.
+Run `python -m chronis.audit` to reproduce the [confidence audit](reports/transfer.md).
+A supported answer carries the pooled pass rate from the development replay
+with one prior success and one prior failure. All 15 supported answers matched
+the evidence, status and required phrases. This gives 16/17, about 0.9412.
+The score estimates agreement with those checks. It cannot distinguish an easy
+question from a difficult one or verify that a speaker was truthful.
+
+A separate 18-question corpus exercises all four statuses and checks exact
+wording. It is excluded from fitting. There are only nine supported examples
+in it. Their observed precision is 1.0, so smoothing increases mean squared
+error on this sample. The other statuses retain policy scores of 0.5 for
+an explicitly bounded pair and 0.0 for conflicts or missing evidence.
+The 0.5 value does not imply equally likely alternatives.
 
 ### Validate across sessions
 

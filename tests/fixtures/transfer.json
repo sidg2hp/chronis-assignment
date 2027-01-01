@@ -1,0 +1,37 @@
+{
+  "rows": [
+    ["t01", "2025-08-02", "user", "user", "My ferry stop is Glen Quay and my satchel is ochre."],
+    ["t02", "2025-09-17", "user", "user", "I changed my ferry stop to Drift Pier on September 8."],
+    ["t03", "2025-09-18", "user", "user", "My meeting time was either 09:10 or 09:40."],
+    ["t04", "2025-09-19", "user", "user", "From October 2 through October 4, my venue is Finch Loft."],
+    ["t05", "2025-09-20", "Zoe", "Arun", "Arun likes guava."],
+    ["t06", "2025-10-01", "Uma", "Uma", "I prefer barley."],
+    ["t07", "2025-10-04", "Uma", "Uma", "I prefer oats from October 5 through October 9."],
+    ["t08", "2025-10-06", "user", "user", "My badge is copper."],
+    ["t09", "2025-10-07", "user", "user", "My badge is silver."],
+    ["t10", "2025-10-08", "user", "user", "My canoe is teal. That was a joke."],
+    ["t11", "2025-10-09", "user", "user", "My nickname is Moonstone.", {"off_record": true}],
+    ["t12", "2025-10-10", "user", "user", "My favourite instrument is a cornet.", {"is_deleted": true}],
+    ["t13", "2025-10-11", "Pia", "Pia", "I handed over all the Cedar-82 prints at Cypress House this evening, October 11. The delivery's done."]
+  ],
+  "cases": [
+    ["Remind me of my satchel", "supported", ["t01"], "ochre"],
+    ["What was my ferry stop on September 11?", "supported", ["t01"], "Glen Quay"],
+    ["What was my ferry stop on September 11 as known on September 18?", "supported", ["t02"], "Drift Pier"],
+    ["What is my current ferry stop?", "supported", ["t02"], "Drift Pier"],
+    ["What was my meeting time on September 18?", "uncertain", ["t03"], "The recorded meeting time was either 09:10 or 09:40."],
+    ["What was my venue on 3 October?", "supported", ["t04"], "Finch Loft"],
+    ["What was my venue on 5 October?", "insufficient_evidence", [], "Insufficient evidence."],
+    ["What did Zoe say about Arun?", "supported", ["t05"], "Zoe reported that Arun prefers guava."],
+    ["What does Zoe personally prefer?", "insufficient_evidence", [], "Insufficient evidence."],
+    ["What was Uma's preference on October 7?", "supported", ["t07"], "oats"],
+    ["What was Uma's preference on October 10?", "supported", ["t06"], "barley"],
+    ["What is my badge?", "contradiction", ["t08", "t09"], "user reported copper. user reported silver."],
+    ["What is my canoe?", "insufficient_evidence", [], "Insufficient evidence."],
+    ["What is my nickname?", "insufficient_evidence", [], "Insufficient evidence."],
+    ["What is my favourite instrument?", "insufficient_evidence", [], "Insufficient evidence."],
+    ["Where did Pia deliver the Cedar-82 prints?", "supported", ["t13"], "Pia delivered the prints at Cypress House on the evening of 2025-10-11."],
+    ["Where did Arun deliver the Cedar-82 prints?", "insufficient_evidence", [], "Insufficient evidence."],
+    ["What was my ferry stop on September 11 and who drove the ferry?", "insufficient_evidence", [], "Insufficient evidence."]
+  ]
+}

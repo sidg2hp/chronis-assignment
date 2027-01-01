@@ -174,7 +174,8 @@ class GroundingTests(unittest.TestCase):
     def test_valid_source_id_does_not_license_subject_swap(self):
         self.engine.ingest([line("witness", "Uma prefers tea.", speaker="Kai", subject="Uma")])
         forged = Answer("Uma reported that Kai prefers tea.", "supported",
-                        ["witness"], "attributed_report", 1.0)
+                        ["witness"], "attributed_report",
+                        self.engine.ask_attributed("What did Kai say about Uma?").confidence)
         with patch("chronis.engine.answer_preference", return_value=forged):
             self.assertEqual(self.engine.ask_attributed("What did Kai say about Uma?"), abstain())
 

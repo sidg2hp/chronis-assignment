@@ -3,6 +3,7 @@
 from collections.abc import Collection, Mapping
 
 from .answer import Answer
+from .confidence import SUPPORTED
 from .claims import extract_claims
 from .policy import abstain, release, unsafe
 from .temporal import LOCAL, Claim, Resolution, resolve
@@ -50,7 +51,7 @@ def validate(candidate: Answer, state: Resolution, *, permitted: Collection[str]
             if date is None:
                 return abstain()
             wording += f", effective {date}."
-        status, confidence = "supported", 1.0
+        status, confidence = "supported", SUPPORTED
     expected = Answer(wording, status, ids, state.relationship, confidence)
     return release(candidate, expected, permitted=permitted, retrieved=retrieved)
 

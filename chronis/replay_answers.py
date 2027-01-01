@@ -15,6 +15,7 @@ def replay() -> list[dict]:
     cases = [json.loads(s) for s in (ROOT / "data/evaluation.jsonl").read_text(
         encoding="utf-8").splitlines()]
     rows = (ROOT / "data/dataset.jsonl").read_text(encoding="utf-8").splitlines()
+    checks = json.loads((ROOT / "tests/fixtures/answer_checks.json").read_text(encoding="utf-8"))
     results = []
     with tempfile.TemporaryDirectory() as tmp:
         snapshots = {}
@@ -32,9 +33,12 @@ def replay() -> list[dict]:
             evidence_ok = (bool(actual) and actual <= gold if case["evidence_match"] == "any"
                            else actual == gold)
             grounded = actual <= set(trace.eligible_ids) <= set(trace.retrieved_ids)
+            phrases = checks.get(case["id"])
+            wording_ok = (answer.answer == "Insufficient evidence." if case["should_abstain"]
+                          else bool(phrases) and all(part in answer.answer for part in phrases))
             results.append(dict(id=case["id"], response=response,
                                 passed=answer.status == case["expected_status"] and
-                                evidence_ok and grounded))
+                                evidence_ok and grounded and wording_ok))
     return results
 
 
@@ -43,7 +47,7 @@ def report(rows: list[dict]) -> str:
     passed = sum(r["passed"] for r in rows)
     lines = [
         "# Answer replay", "",
-        f"**{passed} of {len(rows)}** responses matched the expected status and evidence rule. "
+        f"**{passed} of {len(rows)}** responses passed the status, evidence and wording checks. "
         f"The engine returned {totals['supported']} supported answers, "
         f"{totals['contradiction']} contradictions, {totals['uncertain']} uncertain responses "
         f"and {totals['insufficient_evidence']} abstentions.",
@@ -54,7 +58,8 @@ def report(rows: list[dict]) -> str:
         "",
         "The engine sees the question and the permitted snapshot through the local day. "
         "Scoring checks the schema, status, complete evidence sets (alternatives in Q05) "
-        "and inclusion of citations in eligible retrieval results. The wording below is "
+        "and inclusion of citations in eligible retrieval results. Required phrases are checked "
+        "against a [separate rubric](../tests/fixtures/answer_checks.json). The wording below is "
         "provided for human review. These are development cases, and the checks cannot "
         "establish semantic accuracy on unseen questions.",
         "",

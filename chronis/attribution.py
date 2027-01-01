@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 
 from .answer import Answer
+from .confidence import SUPPORTED
 from .retrieval import Ranked, tokens
 from .policy import unsafe, untrusted
 from .transcript import Transcript
@@ -89,6 +90,6 @@ def answer_preference(rows: list[Transcript]) -> Answer:
     row, value = min(claims, key=lambda pair: pair[0].speaker != pair[0].subject)
     statement = f"{row.subject} prefers {value}."
     if row.speaker == row.subject:
-        return Answer(statement, "supported", [row.id], "self_report", 1.0)
+        return Answer(statement, "supported", [row.id], "self_report", SUPPORTED)
     return Answer(f"{row.speaker} reported that {statement}", "supported", [row.id],
-                  "attributed_report", 1.0)
+                  "attributed_report", SUPPORTED)

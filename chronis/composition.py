@@ -4,6 +4,7 @@ import re
 from datetime import datetime
 
 from .answer import Answer
+from .confidence import SUPPORTED
 from .event_query import plan
 from .events import Event, extract_event
 from .historical import HistoricalResult, investigate
@@ -26,7 +27,7 @@ def canonical(events: tuple[Event, ...]) -> Answer:
         return Answer(wording, "uncertain", ids, "time_scoped_fact", 0.5)
     if kind in {"payment", "shift"} and len({e.value for e in events}) > 1:
         return Answer(wording, "contradiction", ids, "unresolved_contradiction", 0.0)
-    return Answer(wording, "supported", ids, "event_sequence" if len(events) > 1 else kind, 1.0)
+    return Answer(wording, "supported", ids, "event_sequence" if len(events) > 1 else kind, SUPPORTED)
 
 
 def render(events: tuple[Event, ...]) -> Answer:
@@ -133,7 +134,7 @@ def compare_dates(index: Indexes, records: dict[str, Transcript], query: str,
     for q, result in results:
         owner = "your" if q.subject == "user" else result.state.active[0].subject + "'s"
         lines.append(f"On {q.valid_at.date()}, {owner} {q.predicate} was {result.answer.answer}.")
-    expected = Answer(" ".join(lines), "supported", ids, "event_sequence", 1.0)
+    expected = Answer(" ".join(lines), "supported", ids, "event_sequence", SUPPORTED)
     answer = release(expected if candidate is None else candidate, expected,
                      permitted=records, retrieved=retrieved)
     return HistoricalResult(answer, retrieved_ids=retrieved, eligible_ids=tuple(ids))

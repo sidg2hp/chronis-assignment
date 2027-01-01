@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from .answer import Answer
+from .confidence import SUPPORTED
 from .policy import abstain, unsafe
 from .transcript import Transcript
 
@@ -105,7 +106,7 @@ class Resolution:
         if kind == "unresolved_contradiction":
             accounts = " ".join(f"{c.speaker} reported {c.value}." for c in self.active)
             return Answer(accounts, "contradiction", ids, kind, 0.0)
-        return Answer(self.active[0].value, "supported", ids, kind, 1.0)
+        return Answer(self.active[0].value, "supported", ids, kind, SUPPORTED)
 
 
 def resolve(claims: Iterable[Claim], predicate: str, valid_at: datetime,
