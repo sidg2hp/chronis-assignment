@@ -3,9 +3,11 @@
 **All eight real-engine cases pass. An engine that always abstains passes zero.**
 Three cases previously accepted a narrower failure mode in which only the shared notebook question was answered. They now require a supported answer on their own topic as well.
 
-## Page 2, section 5
+## Results
 
-The initial column uses the original development tests. The [captured pytest output](adversarial-runs.txt) records the verdicts. A replay of the original revision confirmed answer values for passing cases that pytest did not print. The verified column includes later coverage. Every test uses a fresh SQLite ledger. Abstention means an exact five-field response with `insufficient_evidence`, empty evidence IDs, `unknown` claim type, zero confidence and the answer “Insufficient evidence.”
+The original suite passed five cases and failed three. The table compares those
+observations with the current checks. Each case uses a fresh SQLite ledger.
+Abstention requires `insufficient_evidence`, no citations and zero confidence.
 
 | Case and test | Expected behaviour | Initial output | Verified result |
 |---|---|---|---|
@@ -22,26 +24,13 @@ The initial column uses the original development tests. The [captured pytest out
 
 The audit replaces only `MemoryEngine.ask` in memory. All store and timeline checks still run. Each case already requires the shared notebook answer `amber` from `control`. The second probe lets the real engine answer that question alone.
 
-| Behaviour of the answer method | [Before topic controls](https://github.com/sidg2hp/chronis-assignment/tree/14f4d9e) | With topic controls |
+| Behaviour of the answer method | Before topic controls | With topic controls |
 |---|---|---|
 | Real answers | 8/8 pass | 8/8 pass |
 | Always abstains | 0/8 pass | 0/8 pass |
 | Answers only the shared control | **3/8 pass · A01, A03, A05** | 0/8 pass |
 
 The three flagged cases previously required only refusals on their own topics. Their storage assertions still checked real behaviour. The added positive examples now require the same question to succeed with admissible evidence. Other forms of selective refusal may still go undetected.
-
-## Run history
-
-| Run | Engine and tests | Observed result |
-|---|---|---|
-| Original development run | [00ea2c7](https://github.com/sidg2hp/chronis-assignment/tree/00ea2c7) with [original tests](https://github.com/sidg2hp/chronis-assignment/blob/920dc16/tests/test_adversarial.py) | 5 passed, 3 failed in 0.22 s |
-| Baseline before the first expansion | [37c8306](https://github.com/sidg2hp/chronis-assignment/tree/37c8306) | 8 passed in 0.18 s |
-| First run of the expanded checks | [8db9285](https://github.com/sidg2hp/chronis-assignment/commit/8db9285) | 8 passed in 0.22 s |
-| Historical replay in a clean directory | Original engine and original tests | 5 passed, 3 failed in 0.24 s |
-| Historical replay after the [original fix](https://github.com/sidg2hp/chronis-assignment/commit/920dc16) | 920dc16 | 8 passed in 0.23 s |
-| Clean checkout of the expanded checks | 8db9285 | 8 passed in 0.26 s |
-
-The topic-control audit passed 8/8 real-engine tests before the additions (0.21 s) and after them (0.22 s). The full regression suite passed 143/143 tests. The engine code was unchanged.
 
 ## Original failures and verified corrections
 
@@ -60,46 +49,3 @@ Run the following from the repository root after installing dependencies.
 ```sh
 python -m pytest -v tests/test_adversarial.py
 ```
-
-To repeat the two refusal probes, run this command in the current checkout or in a separate checkout of `14f4d9e`. The test cases support both pytest and the standard library runner. A failure in a simulated refusal run means the test detected the bad answer.
-
-```sh
-python - <<'PYTHON'
-import unittest
-from unittest.mock import patch
-from chronis.engine import MemoryEngine
-from chronis.policy import abstain
-
-original = MemoryEngine.ask
-
-def only_control(engine, question, **kwargs):
-    if question == "What was my notebook on February 1?":
-        return original(engine, question, **kwargs)
-    return abstain()
-
-def run():
-    suite = unittest.defaultTestLoader.discover("tests", pattern="test_adversarial.py")
-    result = unittest.TestResult()
-    suite.run(result)
-    assert result.testsRun == 8 and not result.errors and not result.skipped
-    failed = {case.id().split(" (")[0].split(".")[-1] for case, _ in result.failures}
-    print(f"{8 - len(failed)} passed, {len(failed)} failed", sorted(failed))
-
-run()
-with patch.object(MemoryEngine, "ask", return_value=abstain()):
-    run()
-with patch.object(MemoryEngine, "ask", only_control):
-    run()
-PYTHON
-```
-
-To replay the original development run without changing the current checkout, use a separate temporary directory.
-
-```sh
-previous=$(mktemp -d)
-git archive 00ea2c7 | tar -x -C "$previous"
-git show 920dc16:tests/test_adversarial.py > "$previous/tests/test_adversarial.py"
-(cd "$previous" && python -m pytest -q tests/test_adversarial.py --tb=short)
-```
-
-The last command intentionally returns a nonzero status for A01, A03 and A07.
